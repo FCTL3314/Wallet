@@ -1,35 +1,41 @@
-from fastapi import APIRouter, Depends, status
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from typing import Annotated
 
+from fastapi import APIRouter, Depends, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.container import StorageAccounts
 from app.core.database import get_db
-from app.core.db_helpers import get_or_404
 from app.core.dependencies import get_current_user
-from app.models import Currency, User, StorageLocation, StorageAccount
+from app.infrastructure.db.repositories.owned import OwnedResourceRepository
+from app.models import StorageLocation, User
 from app.schemas.storage import (
-    StorageLocationCreate,
-    StorageLocationUpdate,
-    StorageLocationResponse,
     StorageAccountCreate,
-    StorageAccountUpdate,
     StorageAccountResponse,
+    StorageAccountUpdate,
+    StorageLocationCreate,
+    StorageLocationResponse,
+    StorageLocationUpdate,
 )
 
 router = APIRouter(tags=["storage"])
 
+CurrentUser = Annotated[User, Depends(get_current_user)]
 
-# --- Storage Locations ---
+
+def location_repository(
+    db: AsyncSession = Depends(get_db),
+) -> OwnedResourceRepository[StorageLocation]:
+    return OwnedResourceRepository(db, StorageLocation, "storage_location")
+
+
+Locations = Annotated[
+    OwnedResourceRepository[StorageLocation], Depends(location_repository)
+]
 
 
 @router.get("/storage-locations/", response_model=list[StorageLocationResponse])
-async def list_locations(
-    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
-):
-    result = await db.execute(
-        select(StorageLocation).where(StorageLocation.user_id == user.id)
-    )
-    return result.scalars().all()
+async def list_locations(user: CurrentUser, repo: Locations):
+    return await repo.list_for_user(user.id)
 
 
 @router.post(
@@ -38,64 +44,31 @@ async def list_locations(
     status_code=status.HTTP_201_CREATED,
 )
 async def create_location(
-    body: StorageLocationCreate,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    body: StorageLocationCreate, user: CurrentUser, repo: Locations
 ):
-    obj = StorageLocation(**body.model_dump(), user_id=user.id)
-    db.add(obj)
-    await db.flush()
-    await db.refresh(obj)
-    return obj
+    return await repo.create(user.id, body.model_dump())
 
 
 @router.put("/storage-locations/{location_id}", response_model=StorageLocationResponse)
 async def update_location(
     location_id: int,
     body: StorageLocationUpdate,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    user: CurrentUser,
+    repo: Locations,
 ):
-    obj = await get_or_404(
-        db, StorageLocation, location_id, user.id, "storage_location"
-    )
-    for k, v in body.model_dump(exclude_unset=True).items():
-        setattr(obj, k, v)
-    await db.flush()
-    await db.refresh(obj)
-    return obj
+    return await repo.update(user.id, location_id, body.model_dump(exclude_unset=True))
 
 
 @router.delete(
     "/storage-locations/{location_id}", status_code=status.HTTP_204_NO_CONTENT
 )
-async def delete_location(
-    location_id: int,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    obj = await get_or_404(
-        db, StorageLocation, location_id, user.id, "storage_location"
-    )
-    await db.delete(obj)
-
-
-# --- Storage Accounts ---
+async def delete_location(location_id: int, user: CurrentUser, repo: Locations):
+    await repo.delete(user.id, location_id)
 
 
 @router.get("/storage-accounts/", response_model=list[StorageAccountResponse])
-async def list_accounts(
-    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
-):
-    result = await db.execute(
-        select(StorageAccount)
-        .where(StorageAccount.user_id == user.id)
-        .options(
-            selectinload(StorageAccount.storage_location),
-            selectinload(StorageAccount.currency),
-        )
-    )
-    return result.scalars().all()
+async def list_accounts(user: CurrentUser, service: StorageAccounts):
+    return await service.list_for_user(user.id)
 
 
 @router.post(
@@ -104,60 +77,23 @@ async def list_accounts(
     status_code=status.HTTP_201_CREATED,
 )
 async def create_account(
-    body: StorageAccountCreate,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    body: StorageAccountCreate, user: CurrentUser, service: StorageAccounts
 ):
-    await get_or_404(
-        db, StorageLocation, body.storage_location_id, user.id, "storage_location"
-    )
-    await get_or_404(db, Currency, body.currency_id, user.id, "currency")
-    obj = StorageAccount(**body.model_dump(), user_id=user.id)
-    db.add(obj)
-    await db.flush()
-    await db.refresh(obj, attribute_names=["storage_location", "currency"])
-    return obj
+    return await service.create(user.id, body.model_dump())
 
 
 @router.put("/storage-accounts/{account_id}", response_model=StorageAccountResponse)
 async def update_account(
     account_id: int,
     body: StorageAccountUpdate,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    user: CurrentUser,
+    service: StorageAccounts,
 ):
-    obj = await get_or_404(
-        db,
-        StorageAccount,
-        account_id,
-        user.id,
-        "storage_account",
-        options=[
-            selectinload(StorageAccount.storage_location),
-            selectinload(StorageAccount.currency),
-        ],
+    return await service.update(
+        user.id, account_id, body.model_dump(exclude_unset=True)
     )
-    data = body.model_dump(exclude_unset=True)
-    if "storage_location_id" in data:
-        await get_or_404(
-            db,
-            StorageLocation,
-            data["storage_location_id"],
-            user.id,
-            "storage_location",
-        )
-    for k, v in data.items():
-        setattr(obj, k, v)
-    await db.flush()
-    await db.refresh(obj, attribute_names=["storage_location", "currency"])
-    return obj
 
 
 @router.delete("/storage-accounts/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_account(
-    account_id: int,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    obj = await get_or_404(db, StorageAccount, account_id, user.id, "storage_account")
-    await db.delete(obj)
+async def delete_account(account_id: int, user: CurrentUser, service: StorageAccounts):
+    await service.delete(user.id, account_id)

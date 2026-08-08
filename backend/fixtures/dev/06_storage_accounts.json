@@ -1,0 +1,9 @@
+{
+  "model": "storage_account",
+  "records": [
+    { "location": "Chase Bank", "currency": "USD" },
+    { "location": "Chase Bank", "currency": "EUR" },
+    { "location": "Savings Account", "currency": "USD" },
+    { "location": "Cash", "currency": "USD" }
+  ]
+}

@@ -30,9 +30,6 @@ onMounted(async () => {
     return
   }
 
-  // fetchUser swallows its own errors, so the outcome has to be read from the
-  // store rather than caught — relying on a throw here left the failure state
-  // permanently unreachable.
   await auth.fetchUser()
   if (!auth.isAuthenticated) {
     error.value = FALLBACK_ERROR

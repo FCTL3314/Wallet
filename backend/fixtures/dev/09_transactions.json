@@ -1,0 +1,125 @@
+{
+  "model": "transaction",
+  "records": [
+    {
+      "date": "2025-09-05",
+      "amount": "4200.00",
+      "currency": "USD",
+      "account": ["Chase Bank", "USD"],
+      "source": "Employer",
+      "description": "Salary — September"
+    },
+    {
+      "date": "2025-09-15",
+      "amount": "250.00",
+      "currency": "USD",
+      "account": ["Savings Account", "USD"],
+      "source": "Investments",
+      "description": "Q3 dividend payout"
+    },
+    {
+      "date": "2025-10-05",
+      "amount": "4200.00",
+      "currency": "USD",
+      "account": ["Chase Bank", "USD"],
+      "source": "Employer",
+      "description": "Salary — October"
+    },
+    {
+      "date": "2025-10-22",
+      "amount": "980.00",
+      "currency": "USD",
+      "account": ["Chase Bank", "USD"],
+      "source": "Freelance",
+      "description": "Website redesign — client Acme"
+    },
+    {
+      "date": "2025-11-05",
+      "amount": "4200.00",
+      "currency": "USD",
+      "account": ["Chase Bank", "USD"],
+      "source": "Employer",
+      "description": "Salary — November"
+    },
+    {
+      "date": "2025-11-12",
+      "amount": "1200.00",
+      "currency": "USD",
+      "account": ["Chase Bank", "USD"],
+      "source": "Freelance",
+      "description": "API integration — client BrightSoft"
+    },
+    {
+      "date": "2025-11-28",
+      "amount": "500.00",
+      "currency": "EUR",
+      "account": ["Chase Bank", "EUR"],
+      "source": "Freelance",
+      "description": "UI audit — client EuroTech (EUR)"
+    },
+    {
+      "date": "2025-12-05",
+      "amount": "4200.00",
+      "currency": "USD",
+      "account": ["Chase Bank", "USD"],
+      "source": "Employer",
+      "description": "Salary — December"
+    },
+    {
+      "date": "2025-12-10",
+      "amount": "310.00",
+      "currency": "USD",
+      "account": ["Savings Account", "USD"],
+      "source": "Investments",
+      "description": "Q4 dividend payout"
+    },
+    {
+      "date": "2025-12-20",
+      "amount": "800.00",
+      "currency": "USD",
+      "account": ["Cash", "USD"],
+      "source": "Freelance",
+      "description": "Small consulting gig (cash)"
+    },
+    {
+      "date": "2026-01-05",
+      "amount": "4500.00",
+      "currency": "USD",
+      "account": ["Chase Bank", "USD"],
+      "source": "Employer",
+      "description": "Salary — January (raise)"
+    },
+    {
+      "date": "2026-01-19",
+      "amount": "900.00",
+      "currency": "USD",
+      "account": ["Chase Bank", "USD"],
+      "source": "Freelance",
+      "description": "Mobile app screens — client NovaDev"
+    },
+    {
+      "date": "2026-02-05",
+      "amount": "4500.00",
+      "currency": "USD",
+      "account": ["Chase Bank", "USD"],
+      "source": "Employer",
+      "description": "Salary — February"
+    },
+    {
+      "date": "2026-02-14",
+      "amount": "1500.00",
+      "currency": "USD",
+      "account": ["Chase Bank", "USD"],
+      "source": "Freelance",
+      "description": "Full-stack MVP — client Startup X"
+    },
+    {
+      "date": "2026-02-27",
+      "amount": "275.00",
+      "currency": "USD",
+      "account": ["Savings Account", "USD"],
+      "source": "Investments",
+      "description": "Q1 early dividend"
+    }
+  ]
+}

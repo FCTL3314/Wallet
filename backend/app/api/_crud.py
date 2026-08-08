@@ -1,13 +1,12 @@
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.db_helpers import get_or_404
 from app.core.dependencies import get_current_user
+from app.infrastructure.db.repositories.owned import OwnedResourceRepository
 from app.models import User
 
 
@@ -21,60 +20,36 @@ def build_crud_router(
     resource_name: str,
     id_param: str,
 ) -> APIRouter:
-    """Return an APIRouter with standard list/create/update/delete endpoints.
-
-    All operations are scoped to the authenticated user via get_current_user.
-    Update and delete use get_or_404 to enforce both existence and ownership.
-    Path parameters are extracted from the request by id_param name so that
-    the generated OpenAPI schema shows the correct parameter name.
-    """
     router = APIRouter(prefix=prefix, tags=tags)
 
+    def repository(db: AsyncSession = Depends(get_db)) -> OwnedResourceRepository:
+        return OwnedResourceRepository(db, model, resource_name)
+
+    Repo = Annotated[OwnedResourceRepository, Depends(repository)]
+    CurrentUser = Annotated[User, Depends(get_current_user)]
+
     @router.get("/", response_model=list[response_schema])
-    async def list_resources(
-        user: User = Depends(get_current_user),
-        db: AsyncSession = Depends(get_db),
-    ):
-        result = await db.execute(select(model).where(model.user_id == user.id))
-        return result.scalars().all()
+    async def list_resources(user: CurrentUser, repo: Repo):
+        return await repo.list_for_user(user.id)
 
     @router.post(
         "/", response_model=response_schema, status_code=status.HTTP_201_CREATED
     )
-    async def create_resource(
-        body: create_schema,
-        user: User = Depends(get_current_user),
-        db: AsyncSession = Depends(get_db),
-    ):
-        obj = model(**body.model_dump(), user_id=user.id)
-        db.add(obj)
-        await db.flush()
-        await db.refresh(obj)
-        return obj
+    async def create_resource(body: create_schema, user: CurrentUser, repo: Repo):
+        return await repo.create(user.id, body.model_dump())
 
     @router.put(f"/{{{id_param}}}", response_model=response_schema)
     async def update_resource(
-        request: Request,
-        body: update_schema,
-        user: User = Depends(get_current_user),
-        db: AsyncSession = Depends(get_db),
+        request: Request, body: update_schema, user: CurrentUser, repo: Repo
     ):
-        resource_id: int = int(request.path_params[id_param])
-        obj = await get_or_404(db, model, resource_id, user.id, resource_name)
-        for k, v in body.model_dump(exclude_unset=True).items():
-            setattr(obj, k, v)
-        await db.flush()
-        await db.refresh(obj)
-        return obj
+        return await repo.update(
+            user.id,
+            int(request.path_params[id_param]),
+            body.model_dump(exclude_unset=True),
+        )
 
     @router.delete(f"/{{{id_param}}}", status_code=status.HTTP_204_NO_CONTENT)
-    async def delete_resource(
-        request: Request,
-        user: User = Depends(get_current_user),
-        db: AsyncSession = Depends(get_db),
-    ):
-        resource_id: int = int(request.path_params[id_param])
-        obj = await get_or_404(db, model, resource_id, user.id, resource_name)
-        await db.delete(obj)
+    async def delete_resource(request: Request, user: CurrentUser, repo: Repo):
+        await repo.delete(user.id, int(request.path_params[id_param]))
 
     return router

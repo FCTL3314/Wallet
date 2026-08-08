@@ -7,7 +7,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 COPY wallet-sdk/ /wallet-sdk/
 COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --frozen --no-install-project
-COPY docker/entrypoint.sh /entrypoint.sh
+COPY docker/dev/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["--reload"]

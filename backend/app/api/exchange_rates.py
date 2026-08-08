@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.db_helpers import get_or_404
 from app.core.dependencies import get_current_user
-from app.core.exceptions import ResourceNotFound
+from app.domain.errors import NotFound
 from app.models import Currency, User
 from app.models.exchange_rate import ExchangeRate, UserExchangeRate
 from app.schemas.exchange_rate import (
@@ -15,7 +15,7 @@ from app.schemas.exchange_rate import (
     UserExchangeRateCreate,
     UserExchangeRateResponse,
 )
-from app.services.exchange_rates import get_rate, get_rates_batch
+from app.infrastructure.db.repositories.rates import SqlRateRepository
 
 router = APIRouter(tags=["exchange-rates"])
 
@@ -26,14 +26,15 @@ async def get_all_currency_rates(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get current exchange rates for all user currencies (to USD) in one call."""
     result = await db.execute(select(Currency).where(Currency.user_id == user.id))
     currencies = result.scalars().all()
     if not currencies:
         return {}
 
     codes = [c.code for c in currencies]
-    rate_map = await get_rates_batch(db, codes, to_code=to_code, user_id=user.id)
+    rate_map = await SqlRateRepository(db).latest(
+        codes, to_code=to_code, user_id=user.id
+    )
 
     return {
         c.id: RateInfoResponse(
@@ -58,10 +59,8 @@ async def get_currency_rate(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get the current exchange rate for a user currency (to USD)."""
     currency = await get_or_404(db, Currency, currency_id, user.id, "currency")
-    result = await get_rate(
-        db,
+    result = await SqlRateRepository(db).single(
         from_code=currency.code,
         to_code=to_code,
         at_date=at_date,
@@ -85,7 +84,6 @@ async def get_currency_rate_history(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get exchange rate history for a user currency (system rates only, to USD)."""
     currency = await get_or_404(db, Currency, currency_id, user.id, "currency")
 
     result = await db.execute(
@@ -118,7 +116,6 @@ async def create_manual_rate(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Create a manual exchange rate for a user currency."""
     currency = await get_or_404(db, Currency, currency_id, user.id, "currency")
 
     obj = UserExchangeRate(
@@ -144,7 +141,6 @@ async def list_manual_rates(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """List user manual exchange rates for a currency."""
     currency = await get_or_404(db, Currency, currency_id, user.id, "currency")
 
     result = await db.execute(
@@ -168,7 +164,6 @@ async def delete_manual_rate(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Delete a user manual exchange rate."""
     currency = await get_or_404(db, Currency, currency_id, user.id, "currency")
 
     result = await db.execute(
@@ -180,6 +175,6 @@ async def delete_manual_rate(
     )
     obj = result.scalar_one_or_none()
     if obj is None:
-        raise ResourceNotFound("exchange_rate")
+        raise NotFound("exchange_rate")
     await db.delete(obj)
     await db.commit()

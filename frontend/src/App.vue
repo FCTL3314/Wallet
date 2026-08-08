@@ -33,7 +33,6 @@ const menuRoot = useTemplateRef<HTMLElement>('menuRoot')
 const menuTrigger = useTemplateRef<HTMLButtonElement>('menuTrigger')
 const menuPanel = useTemplateRef<HTMLElement>('menuPanel')
 
-// Sync Pinia store with what the anti-FOUC script already applied
 useThemeStore().init()
 
 onMounted(async () => {

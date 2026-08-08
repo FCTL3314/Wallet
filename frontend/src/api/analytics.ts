@@ -12,14 +12,11 @@ export interface SummaryEntry {
   avg_expense: number
   balances: Record<string, number>
   balance_change: Record<string, number>
-  /** Balance brought in by accounts tracked for the first time in this period. */
   opening_capital: Record<string, number>
-  is_bootstrap?: boolean
-  /** False when the balance was only carried forward, so profit is unknown rather than zero. */
+  is_bootstrap: boolean
   is_measured: boolean
-  converted_balance?: number
-  /** Currencies left out of converted_balance because no rate was available. */
-  conversion_missing?: string[]
+  converted_balance: number | null
+  conversion_missing: string[] | null
 }
 
 export interface GrowthStat {
@@ -51,7 +48,6 @@ export interface SummaryStats {
   avg_income: number
   avg_profit: number
   avg_expense: number
-  /** Periods where profit could actually be measured — the denominator of every average. */
   accountable_period_count: number
   income_period_count: number
 }
@@ -83,7 +79,6 @@ export interface IncomeBySourceEntry {
 
 export interface IncomeBySourceResponse {
   periods: IncomeBySourceEntry[]
-  /** Per-source totals across the whole range, summed by the backend. */
   totals: Record<string, number>
   total: number
 }
@@ -113,10 +108,8 @@ export interface ExpenseTemplate {
 }
 
 export interface SnapshotRef {
-  /** Period boundary this balance belongs to, not the snapshot's own date. */
   date: string
   amount: number
-  /** Date of the snapshot the amount was carried forward from. */
   measured_on: string
 }
 
@@ -124,7 +117,6 @@ export interface ExplainAccount {
   account_id: number
   label: string
   currency: string
-  /** Null when the account had no snapshot before this period. */
   opening: SnapshotRef | null
   closing: SnapshotRef | null
   delta: number
@@ -194,7 +186,6 @@ export interface BalanceBreakdownItem {
 
 export interface BalanceBreakdown {
   accounts: BalanceBreakdownItem[]
-  /** Per-currency sum of the accounts above, totalled by the backend. */
   totals: Record<string, number>
 }
 
@@ -209,9 +200,7 @@ export interface SnapshotTimelineRow {
   currency: string
   amount: number
   delta: number
-  /** True when this account was tracked for the first time on this date. */
   is_opening_capital: boolean
-  /** Null when the amount was carried forward rather than recorded on this date. */
   snapshot_id: number | null
   since: string
 }
@@ -219,10 +208,8 @@ export interface SnapshotTimelineRow {
 export interface SnapshotTimelineCurrency {
   code: string
   total: number
-  /** Movement of already-tracked accounts — null when there is no earlier entry. */
   delta: number | null
   delta_pct: number | null
-  /** Balance brought in by accounts tracked for the first time on this date. */
   opening_capital: number | null
 }
 

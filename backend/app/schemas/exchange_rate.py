@@ -30,7 +30,7 @@ class UserExchangeRateResponse(BaseModel):
 
 
 class RateInfoResponse(BaseModel):
-    status: str  # "ok" | "stale" | "missing"
+    status: str
     valid_date: date | None
     source: str
     rate: Decimal | None

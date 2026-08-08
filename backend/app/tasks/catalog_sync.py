@@ -22,11 +22,6 @@ _COINGECKO_MAX_PER_PAGE = 250
 
 
 async def _link_currencies_to_catalog(db: AsyncSession) -> int:
-    """Match existing user currencies to catalog entries by code and set catalog_id.
-
-    Runs within the caller's transaction — no commit here.
-    Returns the number of rows updated.
-    """
     result = await db.execute(
         text("""
             UPDATE currencies
@@ -48,7 +43,6 @@ async def _log_sync(
     success: bool,
     error: str | None = None,
 ) -> None:
-    """Add a sync history entry to the session. Caller is responsible for commit."""
     entry = CatalogSyncHistory(
         source=source,
         synced_at=datetime.now(timezone.utc),
@@ -60,7 +54,6 @@ async def _log_sync(
 
 
 async def _try_log_failure(source: str, error: str) -> None:
-    """Best-effort failure log — never raises."""
     try:
         engine = get_engine()
         async with AsyncSession(engine) as db:
@@ -90,7 +83,7 @@ def sync_fiat_catalog(self):
     except NonRetryableHTTPError as exc:
         logger.error("Fiat catalog sync non-retryable HTTP error: %s", exc)
     except httpx.TransportError:
-        raise  # autoretry_for handles connection-level errors
+        raise
     except Exception:
         logger.exception("Unexpected error in fiat catalog sync")
 
@@ -202,7 +195,7 @@ def sync_crypto_catalog(self):
     except NonRetryableHTTPError as exc:
         logger.error("Crypto catalog sync non-retryable HTTP error: %s", exc)
     except httpx.TransportError:
-        raise  # autoretry_for handles connection-level errors
+        raise
     except Exception:
         logger.exception("Unexpected error in crypto catalog sync")
 
@@ -214,7 +207,6 @@ async def _async_sync_crypto_catalog() -> None:
         headers["x-cg-demo-api-key"] = settings.COINGECKO_API_KEY
 
     total_pages = math.ceil(settings.CRYPTO_CATALOG_SIZE / _COINGECKO_MAX_PER_PAGE)
-    # Sleep between pages: free tier ~5-15 req/min; demo tier ~30 req/min
     inter_page_sleep = 5 if settings.COINGECKO_API_KEY else 15
 
     coins: list[dict] = []
@@ -294,7 +286,6 @@ async def _async_sync_crypto_catalog() -> None:
                     "is_active": True,
                     "updated_at": text("now()"),
                 },
-                # Never overwrite a fiat entry with crypto data — fiat takes precedence
                 where=CurrencyCatalog.currency_type == "crypto",
             )
             await db.execute(stmt)

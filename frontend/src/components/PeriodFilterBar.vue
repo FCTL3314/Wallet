@@ -218,8 +218,6 @@ const summaryAriaLabel = computed(() => {
   gap: 8px;
 }
 
-/* ── Compact summary (mobile) ───────────────────────────── */
-
 .filter-bar-row--compact {
   flex-wrap: nowrap;
   gap: 10px;

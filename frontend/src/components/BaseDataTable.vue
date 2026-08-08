@@ -17,13 +17,9 @@ const props = withDefaults(
     empty?: boolean
     emptyMessage?: string
     title?: string
-    /** TanStack Table instance — enables new table-driven mode */
     table?: Table<TData>
-    /** Show a global search input above the table (only relevant in table-prop mode) */
     searchable?: boolean
-    /** Render rows as stacked cards below 640px — requires the `card` slot */
     mobileCards?: boolean
-    /** Pin the first column while scrolling horizontally below 640px */
     stickyFirstColumn?: boolean
   }>(),
   {
@@ -32,25 +28,16 @@ const props = withDefaults(
 )
 
 defineSlots<{
-  /**
-   * In managed mode (table prop provided): receives typed rows from TanStack.
-   * In legacy slot mode: called with an empty rows array.
-   */
   body(props: { rows: Row<TData>[] }): unknown
-  /** Mobile card layout rows — must render <li> elements. Same payload as `body`. */
   card(props: { rows: Row<TData>[] }): unknown
-  /** Legacy slot mode: plain table head slot */
   head(props: Record<string, never>): unknown
-  /** Card actions slot (both modes) */
   actions(props: Record<string, never>): unknown
 }>()
 
 const sortSelectId = useId()
 
-/** True when a TanStack table instance is provided */
 const isManagedMode = computed(() => !!props.table)
 
-/** Number of columns to use for skeleton / empty colspan */
 const columnCount = computed(
   () => props.table?.getAllLeafColumns().length ?? FALLBACK_COLUMN_COUNT,
 )
@@ -62,8 +49,6 @@ const emptyColspan = computed(() =>
 const rows = computed<Row<TData>[]>(() => props.table?.getRowModel().rows ?? [])
 
 const isEmpty = computed(() => props.empty || (isManagedMode.value && rows.value.length === 0))
-
-/* ── Mobile card mode ─────────────────────────────────── */
 
 const isMobile = ref(false)
 const cardMode = computed(() => props.mobileCards && isMobile.value)
@@ -81,8 +66,6 @@ if (typeof window !== 'undefined' && 'matchMedia' in window) {
 }
 
 onUnmounted(() => mediaQuery?.removeEventListener('change', syncMedia))
-
-/* ── Sorting (shared by header cells and the card sort bar) ── */
 
 const sortableColumns = computed<Column<TData, unknown>[]>(
   () => props.table?.getAllLeafColumns().filter((column) => column.getCanSort()) ?? [],
@@ -129,8 +112,6 @@ function toggleSortDirection() {
 function onSearchInput(e: Event) {
   props.table?.setGlobalFilter((e.target as HTMLInputElement).value)
 }
-
-/* ── Horizontal scroll affordance ─────────────────────── */
 
 const scroller = useTemplateRef<HTMLElement>('scroller')
 const canScrollStart = ref(false)
@@ -196,7 +177,6 @@ onUnmounted(() => resizeObserver?.disconnect())
       <slot name="actions" />
     </template>
 
-    <!-- ── MOBILE CARD MODE ───────────────────────────── -->
     <div v-if="cardMode" class="table-cards">
       <div v-if="sortableColumns.length" class="cards-sortbar">
         <label class="cards-sort-label" :for="sortSelectId">Sort by</label>
@@ -249,7 +229,6 @@ onUnmounted(() => resizeObserver?.disconnect())
       </ul>
     </div>
 
-    <!-- ── TABLE MODE ─────────────────────────────────── -->
     <div
       v-else
       class="table-scroll-wrap"
@@ -338,7 +317,6 @@ onUnmounted(() => resizeObserver?.disconnect())
 </template>
 
 <style scoped>
-/* Search input — lives in the card header row */
 .table-search-wrap {
   position: relative;
   display: flex;
@@ -380,7 +358,6 @@ onUnmounted(() => resizeObserver?.disconnect())
   border-color: rgba(255, 255, 255, 0.10);
 }
 
-/* Sortable th styles */
 .th-sortable {
   cursor: pointer;
   user-select: none;
@@ -411,7 +388,6 @@ onUnmounted(() => resizeObserver?.disconnect())
   color: var(--color-accent);
 }
 
-/* On phones the search takes the full header width instead of growing on focus */
 @media (max-width: 640px) {
   .table-search-wrap {
     flex: 1 1 100%;

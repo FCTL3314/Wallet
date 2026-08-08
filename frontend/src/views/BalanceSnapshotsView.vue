@@ -64,8 +64,6 @@ function accountCell(row: BalanceByStorageEntry, name: string): string {
 const groupBy = ref<GroupBy>('month')
 const { dateFrom, dateTo, activePreset, allRange, initRange } = useDateRange('YTD')
 
-// A snapshot records what an account holds. Zero is a real balance and a credit
-// card is legitimately negative, so the only thing to reject here is a non-number.
 const formErrors = computed(() => ({
   amount: Number.isFinite(form.value.amount) ? null : 'Enter an amount',
 }))
@@ -121,13 +119,11 @@ const openTimelineDates = ref<Set<string>>(new Set())
 
 function toggleTimelineDate(d: string) {
   const s = new Set(openTimelineDates.value)
-  s.has(d) ? s.delete(d) : s.add(d)
+  if (s.has(d)) s.delete(d)
+  else s.add(d)
   openTimelineDates.value = s
 }
 
-// The row carries everything the edit form needs, so reopening a snapshot costs
-// no extra request. Rows whose amount was carried forward have no id and are not
-// editable from here — there is nothing recorded on this date to edit.
 function snapshotOf(entryDate: string, row: SnapshotTimelineEntry['rows'][number]): BalanceSnapshot | null {
   if (row.snapshot_id === null) return null
   return {
@@ -159,10 +155,6 @@ interface LocationCard {
   accounts: { id: number; ccy: string; name: string; latest: number }[]
 }
 
-// Latest amounts come from /analytics/balance-breakdown rather than being picked
-// out of the raw snapshot list here: the backend already decides which snapshot
-// counts as "latest", and re-deciding it in the browser is how this page and the
-// dashboard drifted apart.
 const latestAmounts = computed(
   () => new Map(latestByAccount.value.map((b) => [b.account_id, b.latest_snapshot_amount])),
 )

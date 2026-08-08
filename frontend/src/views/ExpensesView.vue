@@ -28,9 +28,6 @@ const template = ref<ExpenseTemplate | null>(null)
 const loading = ref(false)
 const tagInput = ref('')
 
-// A budget carries no currency of its own, so it is read in the user's base
-// currency — falling back to the first currency they track when none is set,
-// rather than printing a bare number nobody can interpret.
 const budgetCurrency = computed(
   () => user.value?.base_currency_code ?? refs.currencies[0]?.code ?? null,
 )

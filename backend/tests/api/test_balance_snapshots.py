@@ -45,7 +45,6 @@ async def test_delete(auth_client, ref_data):
 
 
 async def test_amount_zero_accepted(auth_client, ref_data):
-    """An emptied account is a real balance, not a validation error."""
     resp = await auth_client.post(
         "/api/balance-snapshots/",
         json={
@@ -59,7 +58,6 @@ async def test_amount_zero_accepted(auth_client, ref_data):
 
 
 async def test_amount_negative_accepted(auth_client, ref_data):
-    """Credit cards and margin accounts hold a negative balance."""
     resp = await auth_client.post(
         "/api/balance-snapshots/",
         json={
@@ -73,7 +71,6 @@ async def test_amount_negative_accepted(auth_client, ref_data):
 
 
 async def test_create_on_foreign_account_rejected(auth_client, other_user, db_session):
-    """A snapshot may only be written against an account the caller owns."""
     from app.models import Currency, StorageAccount, StorageLocation
 
     currency = Currency(code="GBP", symbol="£", user_id=other_user.id)
@@ -137,7 +134,6 @@ async def test_update_cannot_move_to_foreign_account(
 
 
 async def test_crypto_precision_is_preserved(auth_client, ref_data):
-    """Sub-cent amounts must survive the round trip — crypto accounts are supported."""
     resp = await auth_client.post(
         "/api/balance-snapshots/",
         json={
@@ -153,7 +149,6 @@ async def test_crypto_precision_is_preserved(auth_client, ref_data):
 async def test_filter_by_storage_account(auth_client, ref_data, db_session, test_user):
     from app.models import Currency, StorageAccount, StorageLocation
 
-    # Create a second account
     cur2 = Currency(code="EUR", symbol="€", user_id=test_user.id)
     db_session.add(cur2)
     await db_session.flush()
@@ -166,7 +161,6 @@ async def test_filter_by_storage_account(auth_client, ref_data, db_session, test
     db_session.add(acc2)
     await db_session.flush()
 
-    # Create snapshots on each account
     await auth_client.post(
         "/api/balance-snapshots/",
         json={

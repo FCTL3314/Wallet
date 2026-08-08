@@ -1,0 +1,7 @@
+{
+  "model": "currency",
+  "records": [
+    { "code": "USD", "symbol": "$" },
+    { "code": "EUR", "symbol": "€" }
+  ]
+}

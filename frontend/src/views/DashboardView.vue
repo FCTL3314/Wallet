@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
+import {computed, onMounted, ref, watch} from 'vue'
 import {RouterLink} from 'vue-router'
 import {useThemeStore} from '../stores/theme'
 import {
@@ -11,11 +11,24 @@ import {
   type SummaryStats
 } from '../api/analytics'
 import {useReferencesStore} from '../stores/references'
-import {useAuthStore} from '../stores/auth'
 import {storeToRefs} from 'pinia'
 import {fmtAmount, fmtMoney, fmtPeriod, fmtSignedMoney} from '../utils/format'
-import {buildDonutChartOption, buildLineChartOption, DONUT_COLORS, type TooltipBreakdownRow} from '../utils/charts'
+import {buildDonutChartOption, buildLineChartOption, DONUT_COLORS} from '../utils/charts'
 import {useDateRange} from '../composables/useDateRange'
+import {useNarrowViewport} from '../composables/useNarrowViewport'
+import {useConversionTarget} from '../composables/useConversionTarget'
+import {heroDigits, heroGrowth, heroTotal} from '../features/analytics/model/hero'
+import {ratesAsOf, unpricedCurrencies} from '../features/analytics/model/rateCoverage'
+import {
+  balanceSeries,
+  chartablePeriods,
+  sourcesByPeriod,
+  trendBreakdown,
+  trendOption,
+  trendSeries,
+  TREND_OPTIONS,
+  type TrendKey,
+} from '../features/analytics/model/trend'
 import VChart from 'vue-echarts'
 import {use} from 'echarts/core'
 import {CanvasRenderer} from 'echarts/renderers'
@@ -56,14 +69,12 @@ const HINT_UNMEASURED =
 const HINT_OPENING =
     'Opening balance of an account tracked for the first time in this period. It is money you already had, so it is not counted as profit.'
 
-const NARROW_QUERY = '(max-width: 640px)'
 const NARROW_X_LABEL_LIMIT = 5
 const TREND_HEIGHT = '260px'
 const TREND_HEIGHT_NARROW = '220px'
 
 const refs = useReferencesStore()
 const {currencies, loaded: refsLoaded} = storeToRefs(refs)
-const {user} = storeToRefs(useAuthStore())
 const themeStore = useThemeStore()
 const isDark = computed(() => themeStore.mode === 'dark')
 
@@ -72,37 +83,14 @@ const periods = ref<SummaryEntry[]>([])
 const stats = ref<SummaryStats | null>(null)
 const rateCoverage = ref<RateCoverage | null>(null)
 const sourceData = ref<IncomeBySourceEntry[]>([])
-// Both totalled by the backend, so the donut cannot disagree with the income the
-// summary reports for the same window.
 const donutTotals = ref<Record<string, number>>({})
 const donutTotal = ref(0)
 const loading = ref(false)
 const selectedCurrencyId = ref<number | 'all'>('all')
-// Empty until the currency list loads. Sending a guessed code on the first paint
-// used to 422 for anyone whose currencies do not include it; omitting the param
-// lets the backend fall back to the user's base currency instead.
-const convertToCurrency = ref<string>('')
+const {convertTo: convertToCurrency} = useConversionTarget()
 
 const isAllMode = computed(() => selectedCurrencyId.value === 'all')
 
-watch(
-    currencies,
-    () => {
-      if (!currencies.value.length) return
-      const preferred = user.value?.base_currency_code
-      if (preferred && refs.currencyByCode(preferred)) {
-        convertToCurrency.value = preferred
-        return
-      }
-      if (refs.currencyByCode('USD')) {
-        convertToCurrency.value = 'USD'
-        return
-      }
-      const first = currencies.value[0]
-      if (first) convertToCurrency.value = first.code
-    },
-    {immediate: true},
-)
 const {dateFrom, dateTo, activePreset, allRange, initRange} = useDateRange('YTD')
 
 const breakdown = ref<BalanceBreakdownItem[]>([])
@@ -144,15 +132,8 @@ async function load() {
   }
 }
 
-const isNarrow = ref(false)
-let narrowQuery: MediaQueryList | null = null
+const {isNarrow} = useNarrowViewport()
 
-function syncNarrow(event: MediaQueryList | MediaQueryListEvent) {
-  isNarrow.value = event.matches
-}
-
-// The summary needs to know which currencies exist before it can name a conversion
-// target, so the first request waits for the reference data rather than guessing.
 watch(refsLoaded, (isLoaded) => {
   if (isLoaded) load()
 }, {immediate: true})
@@ -160,23 +141,13 @@ watch(refsLoaded, (isLoaded) => {
 onMounted(() => {
   loadBreakdown()
   initRange()
-  narrowQuery = window.matchMedia(NARROW_QUERY)
-  syncNarrow(narrowQuery)
-  narrowQuery.addEventListener('change', syncNarrow)
-})
-
-onBeforeUnmount(() => {
-  narrowQuery?.removeEventListener('change', syncNarrow)
-  narrowQuery = null
 })
 
 watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], load)
 
 const lastEntry = computed(() => periods.value[periods.value.length - 1] ?? null)
-const chartEntries = computed(() => periods.value.filter((e) => !e.is_bootstrap))
+const chartEntries = computed(() => chartablePeriods(periods.value))
 
-// All three averages come from the backend over one shared set of periods. Deriving
-// expense here as avgIncome - avgProfit would subtract two different denominators.
 const hasAverages = computed(() => (stats.value?.accountable_period_count ?? 0) > 0)
 const avgIncome = computed(() => stats.value?.avg_income ?? 0)
 const avgProfit = computed(() => stats.value?.avg_profit ?? 0)
@@ -189,26 +160,13 @@ const isConverted = computed(() => isAllMode.value && hasMultipleCurrencies.valu
 const incomeGrowth = computed(() => stats.value?.income_growth ?? null)
 const profitGrowth = computed(() => stats.value?.profit_growth ?? null)
 
-const rateAsOf = computed<string | null>(() => {
-  const rc = rateCoverage.value
-  if (!rc) return null
-  let newest: string | null = null
-  for (const entry of Object.values(rc.currencies)) {
-    if (entry.valid_date && (!newest || entry.valid_date > newest)) newest = entry.valid_date
-  }
-  return newest
-})
+const rateAsOf = computed(() => ratesAsOf(rateCoverage.value))
 
 const showRateBadge = computed(() => isAllMode.value && hasMultipleCurrencies.value && rateAsOf.value !== null)
 
-const missingCurrencies = computed<string[]>(() => {
-  const rc = rateCoverage.value
-  if (!rc || rc.conversion_available) return []
-  if (!isAllMode.value && currencies.value.length <= 1) return []
-  return Object.entries(rc.currencies)
-      .filter(([, e]) => e.status === 'missing' || e.status === 'stale')
-      .map(([code]) => code)
-})
+const missingCurrencies = computed(() =>
+    unpricedCurrencies(rateCoverage.value, isAllMode.value, currencies.value.length),
+)
 
 const displayCurrencyCode = computed(() => {
   if (isAllMode.value) return convertToCurrency.value
@@ -216,44 +174,29 @@ const displayCurrencyCode = computed(() => {
 })
 
 const displayedBalances = computed(() => lastEntry.value?.balances ?? {})
-// Whether conversion is in play at all. Derived from the currencies the user owns,
-// not from the last period's balances: a period holding only one of two currencies
-// used to make the hero print that raw amount under the other currency's code.
 const hasMultipleCurrencies = computed(() => currencies.value.length > 1)
 const showBalanceSplit = computed(() => Object.keys(displayedBalances.value).length > 1)
 
-const heroTotalRaw = computed(() => {
-  if (isAllMode.value) return lastEntry.value?.converted_balance ?? 0
-  const code = displayCurrencyCode.value
-  if (code) return displayedBalances.value[code] ?? 0
-  const vals = Object.values(displayedBalances.value)
-  return vals.length ? Number(vals[0]) : 0
-})
+const heroTotalRaw = computed(() =>
+    heroTotal(lastEntry.value, displayCurrencyCode.value, isAllMode.value),
+)
 
-// Currencies dropped from the hero total because no rate covered them.
 const heroMissingRates = computed<string[]>(() => lastEntry.value?.conversion_missing ?? [])
 
-const heroTotalCents = computed(() => Math.round(Math.abs(heroTotalRaw.value) * 100))
-const heroSign = computed(() => (heroTotalRaw.value < 0 && heroTotalCents.value > 0 ? '−' : ''))
-const heroWhole = computed(() => Math.floor(heroTotalCents.value / 100))
-const heroCents = computed(() => String(heroTotalCents.value % 100).padStart(2, '0'))
+const heroParts = computed(() => heroDigits(heroTotalRaw.value))
+const heroSign = computed(() => heroParts.value.sign)
+const heroWhole = computed(() => heroParts.value.whole)
+const heroCents = computed(() => heroParts.value.cents)
 const heroCcy = computed(() => displayCurrencyCode.value || '')
 
-const heroGrowth = computed(() => {
-  if (isAllMode.value && balanceGrowthConverted.value) {
-    return {
-      delta: balanceGrowthConverted.value.delta,
-      pct: balanceGrowthConverted.value.pct,
-    }
-  }
-  if (balanceGrowth.value && heroCcy.value) {
-    return {
-      delta: balanceGrowth.value.delta[heroCcy.value] ?? 0,
-      pct: balanceGrowth.value.pct[heroCcy.value] ?? null,
-    }
-  }
-  return null
-})
+const heroGrowthStat = computed(() =>
+    heroGrowth(
+        isAllMode.value,
+        balanceGrowthConverted.value,
+        balanceGrowth.value,
+        heroCcy.value,
+    ),
+)
 
 interface SetupStep {
   title: string
@@ -296,89 +239,49 @@ const setupSteps = computed<SetupStep[]>(() => [
 
 const showOverview = computed(() => periods.value.length > 0 && !isEmptyDashboard.value)
 
-type TrendKey = 'balance' | 'income' | 'expense' | 'profit'
 const selectedTrend = ref<TrendKey>('balance')
 
-const TREND_OPTIONS: { key: TrendKey; label: string; borderColor: string; backgroundColor: string }[] = [
-  {key: 'balance', label: 'Balance', borderColor: '#4aaa80', backgroundColor: 'rgba(74,170,128,0.10)'},
-  {key: 'income', label: 'Income', borderColor: '#4aaa80', backgroundColor: 'rgba(74,170,128,0.10)'},
-  {key: 'expense', label: 'Expenses', borderColor: '#d46878', backgroundColor: 'rgba(212,104,120,0.10)'},
-  {key: 'profit', label: 'Profit', borderColor: '#5e8b6e', backgroundColor: 'rgba(94,139,110,0.10)'},
-]
+const sourceByPeriod = computed(() => sourcesByPeriod(sourceData.value))
 
-const sourceByPeriod = computed(() => {
-  const m = new Map<string, Record<string, number>>()
-  for (const entry of sourceData.value) m.set(entry.period, entry.sources)
-  return m
-})
+const breakdownRows = computed(() =>
+    trendBreakdown(chartEntries.value, selectedTrend.value, sourceByPeriod.value),
+)
 
-const trendBreakdown = computed<(TooltipBreakdownRow[] | null)[]>(() => {
-  const key = selectedTrend.value
-  return chartEntries.value.map((e) => {
-    if (key === 'income') {
-      const sources = sourceByPeriod.value.get(e.period)
-      if (!sources) return null
-      const rows = Object.entries(sources)
-          .map(([label, value]) => ({label, value: Number(value)}))
-          .filter((r) => r.value !== 0)
-          .sort((a, b) => b.value - a.value)
-      return rows.length ? rows : null
-    }
-    if (key === 'profit') {
-      const rows = Object.entries(e.balance_change ?? {})
-          .map(([label, value]) => ({label, value: Number(value), prefix: Number(value) >= 0 ? '+' : ''}))
-          .filter((r) => r.value !== 0)
-          .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
-      return rows.length ? rows : null
-    }
-    if (key === 'expense') {
-      if (!e.is_measured) return null
-      return [
-        {label: 'Income', value: e.income},
-        {label: '− Profit', value: e.profit},
-      ]
-    }
-    return null
-  })
-})
+const trendLabels = computed(() =>
+    chartEntries.value.map((e) => fmtPeriod(e.period, groupBy.value)),
+)
+
+function highlightPeriod(idx: number | null) {
+  hoveredPeriod.value = idx !== null ? (chartEntries.value[idx]?.period ?? null) : null
+}
 
 const baseLineOption = computed(() => {
-  const t = TREND_OPTIONS.find((o) => o.key === selectedTrend.value)!
-  if (selectedTrend.value === 'balance') {
-    const code = displayCurrencyCode.value
-    const values = chartEntries.value.map((e) => {
-      if (isAllMode.value && e.converted_balance != null) return e.converted_balance
-      return code ? (e.balances[code] ?? 0) : Object.values(e.balances)[0] ?? 0
-    })
+  const key = selectedTrend.value
+  const style = trendOption(key)
+
+  if (key === 'balance') {
     return buildLineChartOption(
-        chartEntries.value.map((e) => fmtPeriod(e.period, groupBy.value)),
-        values,
+        trendLabels.value,
+        balanceSeries(chartEntries.value, displayCurrencyCode.value, isAllMode.value),
         'Balance',
-        t.borderColor,
-        t.backgroundColor,
-        code,
-        () => {
-        },
+        style.borderColor,
+        style.backgroundColor,
+        displayCurrencyCode.value,
+        () => {},
         isDark.value,
     )
   }
-  const dataMap: Record<Exclude<TrendKey, 'balance'>, (e: SummaryEntry) => number> = {
-    income: (e) => e.income,
-    expense: (e) => e.derived_expense,
-    profit: (e) => e.profit,
-  }
+
   return buildLineChartOption(
-      chartEntries.value.map((e) => fmtPeriod(e.period, groupBy.value)),
-      chartEntries.value.map(dataMap[selectedTrend.value as Exclude<TrendKey, 'balance'>]),
-      t.label,
-      t.borderColor,
-      t.backgroundColor,
+      trendLabels.value,
+      trendSeries(chartEntries.value, key),
+      style.label,
+      style.borderColor,
+      style.backgroundColor,
       displayCurrencyCode.value,
-      (idx) => {
-        hoveredPeriod.value = idx !== null ? (chartEntries.value[idx]?.period ?? null) : null
-      },
+      highlightPeriod,
       isDark.value,
-      trendBreakdown.value,
+      breakdownRows.value,
   )
 })
 
@@ -437,11 +340,8 @@ const donutOption = computed(() => {
   )
 })
 
-
 const showRateDetails = ref(false)
 
-// Rows expand one at a time into a breakdown of the snapshots and transactions
-// the row was computed from, so an unexpected figure can be traced in place.
 const expandedPeriod = ref<string | null>(null)
 
 function toggleRow(period: string) {
@@ -545,12 +445,12 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
       <div class="hero-main">
         <div class="hero-label">
           <span class="label">Total balance</span>
-          <GrowthBadge v-if="heroGrowth" :delta="heroGrowth.delta">
-            <span v-if="heroGrowth.pct !== null">
-              {{ heroGrowth.pct >= 0 ? '+' : '' }}{{ heroGrowth.pct.toFixed(1) }}%
+          <GrowthBadge v-if="heroGrowthStat" :delta="heroGrowthStat.delta">
+            <span v-if="heroGrowthStat.pct !== null">
+              {{ heroGrowthStat.pct >= 0 ? '+' : '' }}{{ heroGrowthStat.pct.toFixed(1) }}%
             </span>
             <span v-else>
-              {{ fmtSignedMoney(heroGrowth.delta, heroCcy) }}
+              {{ fmtSignedMoney(heroGrowthStat.delta, heroCcy) }}
             </span>
           </GrowthBadge>
           <RateBadge v-if="showRateBadge" :as-of="rateAsOf"/>

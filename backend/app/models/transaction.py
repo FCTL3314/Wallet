@@ -1,4 +1,3 @@
-import enum
 from datetime import date
 from decimal import Decimal
 
@@ -6,11 +5,9 @@ from sqlalchemy import ForeignKey, Numeric, Date, Enum, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.domain.transactions import TransactionType
 
-
-class TransactionType(str, enum.Enum):
-    income = "income"
-    expense = "expense"
+__all__ = ["Transaction", "TransactionType"]
 
 
 class Transaction(Base):
@@ -22,7 +19,6 @@ class Transaction(Base):
     )
     type: Mapped[TransactionType] = mapped_column(Enum(TransactionType))
     date: Mapped[date] = mapped_column(Date, index=True)
-    # 8 dp so crypto amounts survive the round trip — see BalanceSnapshot.amount.
     amount: Mapped[Decimal] = mapped_column(Numeric(28, 8))
     description: Mapped[str | None] = mapped_column(String(500), nullable=True)
 

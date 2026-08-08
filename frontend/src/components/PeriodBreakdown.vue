@@ -20,9 +20,6 @@ onMounted(execute)
 
 const detail = computed(() => data.value)
 
-// Without conversion the backend reports no currency, but the figures are still
-// denominated in something: when every account and transaction shares one code,
-// that code is the answer. Only a genuinely mixed, unconverted period has none.
 const ccy = computed<string | null>(() => {
   const d = detail.value
   if (!d) return null
@@ -45,18 +42,10 @@ function fmtDate(iso: string): string {
   })
 }
 
-/**
- * Provenance of a boundary figure, for accounts whose balance was last counted
- * on some other day. The boundary itself stays the period edge — the snapshot
- * date only explains where the amount came from.
- */
 function measuredOn(ref: SnapshotRef): string | undefined {
   return ref.measured_on === ref.date ? undefined : `Last counted ${fmtDate(ref.measured_on)}`
 }
 
-// Reported per currency rather than as one sum: the transactions behind a period
-// can be denominated in several currencies, and adding those together would
-// produce a total in no currency at all.
 const incomeTotals = computed(() =>
   Object.entries(detail.value?.income_by_currency ?? {})
     .map(([code, amount]) => ({ code, amount }))

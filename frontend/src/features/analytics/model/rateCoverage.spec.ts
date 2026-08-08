@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest'
+import type { RateCoverage, RateCoverageEntry } from '../../../api/analytics'
+import { ratesAsOf, unpricedCurrencies } from './rateCoverage'
+
+function rate(overrides: Partial<RateCoverageEntry> = {}): RateCoverageEntry {
+  return {
+    status: 'ok',
+    valid_date: '2026-07-31',
+    source: 'exchangerate-api',
+    rate: '1.10',
+    ...overrides,
+  }
+}
+
+function coverage(
+  currencies: Record<string, RateCoverageEntry>,
+  conversion_available = true,
+): RateCoverage {
+  return { base_currency: 'USD', currencies, conversion_available }
+}
+
+describe('ratesAsOf', () => {
+  it('reports the newest quote date, which is when pricing was last updated', () => {
+    const result = ratesAsOf(
+      coverage({
+        EUR: rate({ valid_date: '2026-07-20' }),
+        GBP: rate({ valid_date: '2026-07-31' }),
+      }),
+    )
+
+    expect(result).toBe('2026-07-31')
+  })
+
+  it('ignores currencies with no quote at all', () => {
+    const result = ratesAsOf(
+      coverage({
+        EUR: rate({ valid_date: '2026-07-20' }),
+        BTC: rate({ valid_date: null, status: 'missing' }),
+      }),
+    )
+
+    expect(result).toBe('2026-07-20')
+  })
+
+  it('has nothing to report without coverage data', () => {
+    expect(ratesAsOf(null)).toBeNull()
+  })
+
+  it('has nothing to report when no currency carries a date', () => {
+    expect(ratesAsOf(coverage({ BTC: rate({ valid_date: null }) }))).toBeNull()
+  })
+})
+
+describe('unpricedCurrencies', () => {
+  it('names the currencies that are missing or stale', () => {
+    const result = unpricedCurrencies(
+      coverage(
+        {
+          EUR: rate(),
+          BTC: rate({ status: 'missing' }),
+          GBP: rate({ status: 'stale' }),
+        },
+        false,
+      ),
+      true,
+      3,
+    )
+
+    expect(result).toEqual(['BTC', 'GBP'])
+  })
+
+  it('warns about nothing when conversion is fully covered', () => {
+    expect(unpricedCurrencies(coverage({ EUR: rate() }), true, 2)).toEqual([])
+  })
+
+  it('stays quiet for a single-currency user viewing one currency', () => {
+    const result = unpricedCurrencies(
+      coverage({ BTC: rate({ status: 'missing' }) }, false),
+      false,
+      1,
+    )
+
+    expect(result).toEqual([])
+  })
+
+  it('still warns a single-currency view when the user owns several', () => {
+    const result = unpricedCurrencies(
+      coverage({ BTC: rate({ status: 'missing' }) }, false),
+      false,
+      3,
+    )
+
+    expect(result).toEqual(['BTC'])
+  })
+})

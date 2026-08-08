@@ -4,6 +4,8 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.oauth import OAuthProfile
+from app.infrastructure.oauth.providers import PROVIDERS
 from app.models.user import User
 
 
@@ -18,11 +20,12 @@ async def test_github_login_redirects(client: AsyncClient):
 async def test_github_callback_creates_new_user_and_sets_cookies(
     client: AsyncClient, db_session: AsyncSession
 ):
-    github_profile = {"id": 12345, "email": "gh@example.com", "login": "ghuser"}
+    github_profile = OAuthProfile(subject=12345, email="gh@example.com")
 
     client.cookies.set("oauth_state", "xyz")
-    with patch(
-        "app.api.oauth.exchange_github_code",
+    with patch.object(
+        PROVIDERS["github"],
+        "fetch_profile",
         new=AsyncMock(return_value=github_profile),
     ):
         resp = await client.get(
@@ -34,7 +37,6 @@ async def test_github_callback_creates_new_user_and_sets_cookies(
     assert resp.status_code == 302
     location = resp.headers.get("location", "")
     assert "/oauth/callback" in location
-    # Tokens are now in httpOnly cookies, not URL params
     assert "access_token" in resp.cookies
     assert "refresh_token" in resp.cookies
 
@@ -57,15 +59,12 @@ async def test_github_callback_returns_tokens_for_existing_github_user(
     db_session.add(existing)
     await db_session.flush()
 
-    github_profile = {
-        "id": 12345,
-        "email": "gh-existing@example.com",
-        "login": "ghuser",
-    }
+    github_profile = OAuthProfile(subject=12345, email="gh-existing@example.com")
 
     client.cookies.set("oauth_state", "xyz")
-    with patch(
-        "app.api.oauth.exchange_github_code",
+    with patch.object(
+        PROVIDERS["github"],
+        "fetch_profile",
         new=AsyncMock(return_value=github_profile),
     ):
         resp = await client.get(
@@ -89,9 +88,8 @@ async def test_github_callback_returns_error_when_code_exchange_fails(
     client: AsyncClient,
 ):
     client.cookies.set("oauth_state", "xyz")
-    with patch(
-        "app.api.oauth.exchange_github_code",
-        new=AsyncMock(return_value=None),
+    with patch.object(
+        PROVIDERS["github"], "fetch_profile", new=AsyncMock(return_value=None)
     ):
         resp = await client.get(
             "/api/auth/github/callback",
@@ -99,8 +97,6 @@ async def test_github_callback_returns_error_when_code_exchange_fails(
             follow_redirects=False,
         )
 
-    # The callback is reached by top-level browser navigation, so failures go
-    # back to the frontend with an error to render, not a raw JSON body.
     assert resp.status_code == 302
     location = resp.headers.get("location", "")
     assert "/oauth/callback" in location
@@ -110,16 +106,16 @@ async def test_github_callback_returns_error_when_code_exchange_fails(
 async def test_github_callback_refuses_to_link_existing_email(
     client: AsyncClient, db_session: AsyncSession
 ):
-    """A GitHub identity must not attach itself to an account it does not own."""
     existing = User(email="victim@example.com", password_hash="hashed")
     db_session.add(existing)
     await db_session.flush()
 
-    github_profile = {"id": 99999, "email": "victim@example.com", "login": "attacker"}
+    github_profile = OAuthProfile(subject=99999, email="victim@example.com")
 
     client.cookies.set("oauth_state", "xyz")
-    with patch(
-        "app.api.oauth.exchange_github_code",
+    with patch.object(
+        PROVIDERS["github"],
+        "fetch_profile",
         new=AsyncMock(return_value=github_profile),
     ):
         resp = await client.get(
@@ -147,11 +143,12 @@ async def test_google_login_redirects(client: AsyncClient):
 async def test_google_callback_creates_new_user_and_sets_cookies(
     client: AsyncClient, db_session: AsyncSession
 ):
-    google_profile = {"sub": "g-sub-123", "email": "goo@example.com"}
+    google_profile = OAuthProfile(subject="g-sub-123", email="goo@example.com")
 
     client.cookies.set("oauth_state", "xyz")
-    with patch(
-        "app.api.oauth.exchange_google_code",
+    with patch.object(
+        PROVIDERS["google"],
+        "fetch_profile",
         new=AsyncMock(return_value=google_profile),
     ):
         resp = await client.get(
@@ -184,11 +181,12 @@ async def test_google_callback_returns_tokens_for_existing_google_user(
     db_session.add(existing)
     await db_session.flush()
 
-    google_profile = {"sub": "g-sub-123", "email": "goo-existing@example.com"}
+    google_profile = OAuthProfile(subject="g-sub-123", email="goo-existing@example.com")
 
     client.cookies.set("oauth_state", "xyz")
-    with patch(
-        "app.api.oauth.exchange_google_code",
+    with patch.object(
+        PROVIDERS["google"],
+        "fetch_profile",
         new=AsyncMock(return_value=google_profile),
     ):
         resp = await client.get(
@@ -214,9 +212,8 @@ async def test_google_callback_returns_error_when_code_exchange_fails(
     client: AsyncClient,
 ):
     client.cookies.set("oauth_state", "xyz")
-    with patch(
-        "app.api.oauth.exchange_google_code",
-        new=AsyncMock(return_value=None),
+    with patch.object(
+        PROVIDERS["google"], "fetch_profile", new=AsyncMock(return_value=None)
     ):
         resp = await client.get(
             "/api/auth/google/callback",
@@ -233,16 +230,18 @@ async def test_google_callback_returns_error_when_code_exchange_fails(
 async def test_google_callback_refuses_to_link_existing_email(
     client: AsyncClient, db_session: AsyncSession
 ):
-    """A Google identity must not attach itself to an account it does not own."""
     existing = User(email="victim-goo@example.com", password_hash="hashed")
     db_session.add(existing)
     await db_session.flush()
 
-    google_profile = {"sub": "g-sub-attacker", "email": "victim-goo@example.com"}
+    google_profile = OAuthProfile(
+        subject="g-sub-attacker", email="victim-goo@example.com"
+    )
 
     client.cookies.set("oauth_state", "xyz")
-    with patch(
-        "app.api.oauth.exchange_google_code",
+    with patch.object(
+        PROVIDERS["google"],
+        "fetch_profile",
         new=AsyncMock(return_value=google_profile),
     ):
         resp = await client.get(

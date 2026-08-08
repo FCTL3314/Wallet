@@ -14,27 +14,17 @@ import { ref, type Ref } from 'vue'
 export { createColumnHelper } from '@tanstack/vue-table'
 export type { ColumnDef, SortingState, Table, RowData }
 
-// Augment ColumnMeta to support per-column CSS class and inline style for th/td
 declare module '@tanstack/table-core' {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   interface ColumnMeta<TData extends RowData, TValue> {
-    /** Extra CSS class string applied to <th> and consumer <td> elements */
     class?: string
-    /** Inline style applied to <th> */
     style?: string | Record<string, string>
   }
 }
 
 export interface UseTableOptions {
-  /** Enable global text filter (client-side). Default: false */
   globalFilter?: boolean
-  /** Enable column-level filters (client-side). Default: false */
   columnFilters?: boolean
-  /**
-   * When true, sorting is handled externally (server-side).
-   * The table instance will still expose sortingState but will NOT
-   * re-order rows itself. Default: false
-   */
   manualSorting?: boolean
 }
 
@@ -87,7 +77,6 @@ export function useTable<TData extends RowData>(
     getFilteredRowModel:
       options.globalFilter || options.columnFilters ? getFilteredRowModel() : undefined,
     manualSorting: options.manualSorting ?? false,
-    // Single-column sort only (no multi-sort on shift-click)
     enableMultiSort: false,
   })
 

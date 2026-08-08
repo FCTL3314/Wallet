@@ -37,7 +37,7 @@ db:
 	$(DEV) up db -d
 
 seed:
-	docker exec -it dev-backend-1 uv run python scripts/seed_dev.py
+	docker exec -it dev-backend-1 uv run python -m app.infrastructure.fixtures dev
 
 test:
 	bash docker/test/run-tests.sh

@@ -21,8 +21,6 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-# Tests run over plain HTTP — disable the Secure cookie flag so httpx
-# stores and forwards auth cookies correctly.
 settings.DEV_MODE = True
 settings.COOKIE_SECURE = False
 
@@ -33,7 +31,6 @@ TEST_DB_URL = f"{_base_url}/{TEST_DB_NAME}"
 
 @pytest.fixture(scope="session")
 async def setup_test_db():
-    """Create the test database, run create_all, yield, then drop it."""
     admin_engine = create_async_engine(
         _base_url + "/postgres", isolation_level="AUTOCOMMIT"
     )
@@ -66,7 +63,6 @@ async def _test_engine(setup_test_db):
 
 @pytest.fixture()
 async def db_session(_test_engine) -> AsyncGenerator[AsyncSession, None]:
-    """Per-test session. We use begin/rollback for isolation."""
     conn = await _test_engine.connect()
     txn = await conn.begin()
     session_factory = async_sessionmaker(
@@ -83,8 +79,6 @@ async def db_session(_test_engine) -> AsyncGenerator[AsyncSession, None]:
 
 @pytest.fixture()
 async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
-    """HTTPX async client with get_db overridden to use the test session."""
-
     async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
 
@@ -122,8 +116,6 @@ async def other_user(db_session: AsyncSession) -> User:
 async def other_auth_client(
     client: AsyncClient, other_user: User, db_session: AsyncSession
 ) -> AsyncGenerator[AsyncClient, None]:
-    """A second authenticated client for multi-tenancy tests."""
-
     async def _override() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
 
@@ -152,8 +144,6 @@ async def catalog_usd(db_session: AsyncSession) -> CurrencyCatalog:
     return entry
 
 
-# Seed exchange rates with today's date so they are never stale in tests.
-# EUR/USD covers the most common multi-currency test scenarios.
 _SEED_RATES = [
     ("EUR", "USD", Decimal("1.085000000000")),
     ("GBP", "USD", Decimal("1.270000000000")),
@@ -180,7 +170,6 @@ async def exchange_rates(db_session: AsyncSession) -> list[ExchangeRate]:
 
 @pytest.fixture()
 async def ref_data(db_session: AsyncSession, test_user: User) -> dict:
-    """Create a standard set of reference data for the test user."""
     currency = Currency(code="USD", symbol="$", user_id=test_user.id)
     db_session.add(currency)
     await db_session.flush()

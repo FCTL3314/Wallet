@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest'
+import {
+  fmtAmount,
+  fmtCompactMoney,
+  fmtMoney,
+  fmtPeriod,
+  fmtSignedMoney,
+  localDateStr,
+} from './format'
+
+describe('fmtAmount', () => {
+  it('renders money with two decimals', () => {
+    expect(fmtAmount(1234.5)).toBe('1,234.50')
+  })
+
+  it('keeps sub-unit crypto balances visible instead of rounding them to 0.00', () => {
+    expect(fmtAmount(0.00031234)).toBe('0.00031234')
+  })
+
+  it('treats zero as money, not as a sub-unit amount', () => {
+    expect(fmtAmount(0)).toBe('0.00')
+  })
+
+  it('applies the sub-unit rule to negatives by magnitude', () => {
+    expect(fmtAmount(-0.5)).toBe('-0.50')
+  })
+})
+
+describe('fmtMoney', () => {
+  it('always carries the currency when one is known', () => {
+    expect(fmtMoney(10, 'USD')).toBe('USD 10.00')
+  })
+
+  it('falls back to a bare amount only when there is no currency', () => {
+    expect(fmtMoney(10, null)).toBe('10.00')
+  })
+})
+
+describe('fmtSignedMoney', () => {
+  it('marks gains with a plus', () => {
+    expect(fmtSignedMoney(99.83, 'USD')).toBe('+USD 99.83')
+  })
+
+  it('renders losses with a real minus sign and no double negative', () => {
+    expect(fmtSignedMoney(-99.83, 'USD')).toBe('−USD 99.83')
+  })
+
+  it('counts zero as non-negative', () => {
+    expect(fmtSignedMoney(0, 'EUR')).toBe('+EUR 0.00')
+  })
+})
+
+describe('fmtCompactMoney', () => {
+  it('abbreviates the amount but keeps the currency', () => {
+    expect(fmtCompactMoney(1_250_000, 'USD')).toBe('USD 1.3M')
+  })
+})
+
+describe('fmtPeriod', () => {
+  it('labels a month', () => {
+    expect(fmtPeriod('2026-07-01')).toBe('Jul 2026')
+  })
+
+  it('labels a quarter by the month that opens it', () => {
+    expect(fmtPeriod('2026-07-01', 'quarter')).toBe('Q3 2026')
+    expect(fmtPeriod('2026-01-01', 'quarter')).toBe('Q1 2026')
+    expect(fmtPeriod('2026-12-01', 'quarter')).toBe('Q4 2026')
+  })
+
+  it('labels a year', () => {
+    expect(fmtPeriod('2026-07-01', 'year')).toBe('2026')
+  })
+
+  it('returns unparseable input unchanged rather than inventing a date', () => {
+    expect(fmtPeriod('not-a-date')).toBe('not-a-date')
+  })
+})
+
+describe('localDateStr', () => {
+  it('uses local calendar fields, so a late-evening date does not roll back a day', () => {
+    expect(localDateStr(new Date(2026, 0, 1, 23, 30))).toBe('2026-01-01')
+  })
+})

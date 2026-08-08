@@ -4,12 +4,12 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admin import setup_admin
+from app.api import errors as api_errors
 from app.api import (
     analytics,
     auth,
@@ -25,8 +25,8 @@ from app.api import (
 )
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.exceptions import AppException, ErrorResponse
 from app.core.redis import close_redis, init_redis
+from app.domain.errors import DomainError
 from app.messaging import consumers  # noqa: F401 — registers @broker.subscriber handlers
 from app.messaging.broker import broker
 
@@ -54,26 +54,13 @@ if settings.CORS_ORIGINS:
     )
 
 
-@app.exception_handler(AppException)
-async def app_exception_handler(_: Request, exc: AppException):
-    return JSONResponse(
-        status_code=exc.status_code,
-        content=ErrorResponse(
-            code=exc.code,
-            message=exc.message,
-            detail=exc.detail,
-        ).model_dump(exclude_none=True),
-    )
+app.add_exception_handler(DomainError, api_errors.domain_error_handler)
 
 
 @app.exception_handler(IntegrityError)
 async def integrity_error_handler(_: Request, exc: IntegrityError):
-    return JSONResponse(
-        status_code=409,
-        content=ErrorResponse(
-            code="resource/conflict",
-            message="A resource with these details already exists",
-        ).model_dump(exclude_none=True),
+    return api_errors.error_response(
+        409, "resource/conflict", "A resource with these details already exists"
     )
 
 
@@ -83,14 +70,10 @@ async def validation_exception_handler(_: Request, exc: RequestValidationError):
     first_error = errors[0] if errors else {}
     field = ".".join(str(loc) for loc in first_error.get("loc", [])[1:])
 
-    return JSONResponse(
-        status_code=422,
-        content=ErrorResponse(
-            code="validation/invalid_input",
-            message=f"Invalid value for '{field}'"
-            if field
-            else "Please check your input",
-        ).model_dump(exclude_none=True),
+    return api_errors.error_response(
+        422,
+        "validation/invalid_input",
+        f"Invalid value for '{field}'" if field else "Please check your input",
     )
 
 

@@ -28,8 +28,6 @@ const REF_TABS: { id: ReferencesTab; label: string }[] = [
   { id: 'income',     label: 'Income sources' },
 ]
 const DEFAULT_TAB: ReferencesTab = 'currencies'
-// The history endpoint only ever returns system rates quoted against USD, whatever
-// the user's base currency is.
 const SYSTEM_RATE_CURRENCY = 'USD'
 
 const route = useRoute()
@@ -740,8 +738,6 @@ async function saveEditSource() {
   flex-shrink: 0;
 }
 
-/* ── Catalog autocomplete ── */
-
 .catalog-autocomplete {
   position: relative;
   flex: 1;
@@ -809,8 +805,6 @@ async function saveEditSource() {
   flex-shrink: 0;
 }
 
-/* ── Currency type badges ── */
-
 .currency-type-badge {
   display: inline-block;
   padding: 0.1rem 0.45rem;
@@ -846,8 +840,6 @@ async function saveEditSource() {
   border: 1px solid rgba(74, 170, 128, 0.25);
 }
 
-/* ── Rate status icons ── */
-
 .rate-status-icon {
   font-size: 0.9rem;
   flex-shrink: 0;
@@ -861,8 +853,6 @@ async function saveEditSource() {
 .rate-status-icon--missing {
   color: var(--color-expense);
 }
-
-/* ── Base currency picker ── */
 
 .base-currency-row {
   display: flex;
@@ -901,8 +891,6 @@ async function saveEditSource() {
   }
 }
 
-/* ── Inline rate display ── */
-
 .currency-rate-inline {
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
@@ -918,8 +906,6 @@ async function saveEditSource() {
 .currency-rate-inline--missing {
   color: var(--color-expense);
 }
-
-/* ── Currency item layout ── */
 
 .currency-item-info {
   display: flex;
@@ -962,8 +948,6 @@ async function saveEditSource() {
   flex-shrink: 0;
 }
 
-/* ── Rates button ── */
-
 .rates-btn {
   padding: 0.2rem 0.6rem;
   font-size: 0.75rem;
@@ -982,8 +966,6 @@ async function saveEditSource() {
     border-color: rgba(var(--color-accent-rgb), 0.40);
   }
 }
-
-/* ── Add mode toggle ── */
 
 .add-mode-toggle {
   margin-top: 0.4rem;
@@ -1006,8 +988,6 @@ async function saveEditSource() {
     color: var(--color-accent-light);
   }
 }
-
-/* ── Manual rate modal form ── */
 
 .manual-rate-form {
   display: flex;
@@ -1090,8 +1070,6 @@ async function saveEditSource() {
   padding-top: 0.5rem;
   border-top: 1px solid var(--card-border);
 }
-
-/* ── Rate history ── */
 
 .rate-history-section {
   margin-top: 1rem;

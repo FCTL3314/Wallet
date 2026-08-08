@@ -159,7 +159,6 @@ watch(
   }
 }
 
-/* Transitions */
 .notif-enter-active {
   transition: opacity 0.25s ease, transform 0.25s ease;
 }

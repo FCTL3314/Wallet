@@ -1,0 +1,11 @@
+{
+  "model": "user",
+  "records": [
+    {
+      "email": "admin@admin.com",
+      "password": "admin",
+      "base_currency_code": "USD",
+      "owner": true
+    }
+  ]
+}

@@ -3,7 +3,7 @@ from typing import Any, TypeVar
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ResourceNotFound
+from app.domain.errors import NotFound
 
 T = TypeVar("T")
 
@@ -22,5 +22,5 @@ async def get_or_404(
     result = await db.execute(q)
     obj = result.scalar_one_or_none()
     if not obj:
-        raise ResourceNotFound(resource_type)
+        raise NotFound(resource_type)
     return obj

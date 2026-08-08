@@ -13,7 +13,4 @@ async def lifespan(_: FastAPI):
     await broker.close()
 
 
-# No HTTP routes: reports are requested over the message bus and downloaded
-# through the backend, which checks job ownership. Serving files from here meant
-# an unauthenticated endpoint that handed any user's export to any caller.
 app = FastAPI(title="Wallet Report Service", lifespan=lifespan)

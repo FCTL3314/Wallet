@@ -24,7 +24,6 @@ export function getErrorMessage(error: unknown): string {
             return data.message
         }
 
-        // Legacy format fallback
         if (typeof data === 'object' && data !== null && 'detail' in data) {
             const detail = (data as { detail: unknown }).detail
             if (typeof detail === 'string') {

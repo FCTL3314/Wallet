@@ -1,0 +1,8 @@
+{
+  "model": "income_source",
+  "records": [
+    { "name": "Employer" },
+    { "name": "Freelance" },
+    { "name": "Investments" }
+  ]
+}

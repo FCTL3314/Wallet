@@ -14,7 +14,6 @@ rclone_cmd() {
     rclone --config "${RCLONE_CONFIG_FILE}" "$@"
 }
 
-# Required env vars
 : "${POSTGRES_HOST:?POSTGRES_HOST is required}"
 : "${POSTGRES_USER:?POSTGRES_USER is required}"
 : "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
@@ -46,7 +45,6 @@ on_exit() {
 }
 trap on_exit EXIT
 
-# Step 1: dump
 CURRENT_STEP="pg_dump"
 log "Starting pg_dump of '${POSTGRES_DB}' on ${POSTGRES_HOST}:${POSTGRES_PORT}"
 export PGPASSWORD="${POSTGRES_PASSWORD}"
@@ -59,13 +57,11 @@ pg_dump \
     | gzip > "${BACKUP_FILE}"
 log "Dump complete: ${BACKUP_FILE} ($(du -sh "${BACKUP_FILE}" | cut -f1))"
 
-# Step 2: upload
 CURRENT_STEP="upload"
 log "Uploading to ${RCLONE_REMOTE}"
 rclone_cmd copy "${BACKUP_FILE}" "${RCLONE_REMOTE}"
 log "Upload complete"
 
-# Step 3: confirm the upload landed before anything gets deleted
 CURRENT_STEP="verify"
 if ! rclone_cmd lsf "${RCLONE_REMOTE}" --include "${BACKUP_NAME}" | grep -q .; then
     log "Uploaded file '${BACKUP_NAME}' is not on the remote"
@@ -73,7 +69,6 @@ if ! rclone_cmd lsf "${RCLONE_REMOTE}" --include "${BACKUP_NAME}" | grep -q .; t
 fi
 log "Verified '${BACKUP_NAME}' on remote"
 
-# Step 4: prune old remote backups
 CURRENT_STEP="prune"
 log "Deleting backups older than ${BACKUP_RETAIN_DAYS} days from ${RCLONE_REMOTE}"
 rclone_cmd delete \

@@ -36,7 +36,6 @@ def decode_access_token(token: str) -> int | None:
 
 
 def create_refresh_token() -> tuple[str, str]:
-    """Returns (raw_token, hashed_token). Store only the hash in DB."""
     raw = secrets.token_urlsafe(32)
     hashed = hashlib.sha256(raw.encode()).hexdigest()
     return raw, hashed

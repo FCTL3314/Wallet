@@ -159,8 +159,6 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onDocumentKeydown)
   font-weight: 600;
 }
 
-/* ── More sheet ─────────────────────────────────────────── */
-
 .sheet-overlay {
   position: fixed;
   inset: 0;

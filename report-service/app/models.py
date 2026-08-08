@@ -10,7 +10,6 @@ class Base(DeclarativeBase):
     pass
 
 
-# Minimal stub — needed so FK "users.id" resolves in metadata
 class User(Base):
     __tablename__ = "users"
 

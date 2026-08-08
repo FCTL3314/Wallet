@@ -47,7 +47,7 @@ def test_expired_token_returns_none():
 def test_refresh_token_pair():
     raw, hashed = create_refresh_token()
     assert len(raw) > 20
-    assert len(hashed) == 64  # sha256 hex digest
+    assert len(hashed) == 64
 
 
 def test_hash_refresh_token_deterministic():

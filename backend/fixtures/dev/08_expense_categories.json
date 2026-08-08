@@ -1,0 +1,13 @@
+{
+  "model": "expense_category",
+  "records": [
+    { "name": "Housing", "budgeted_amount": "1500.00" },
+    { "name": "Groceries", "budgeted_amount": "500.00" },
+    { "name": "Transportation", "budgeted_amount": "200.00" },
+    { "name": "Entertainment", "budgeted_amount": "200.00" },
+    { "name": "Healthcare", "budgeted_amount": "100.00" },
+    { "name": "Utilities", "budgeted_amount": "150.00" },
+    { "name": "Dining Out", "budgeted_amount": "150.00" },
+    { "name": "Clothing", "budgeted_amount": "100.00" }
+  ]
+}

@@ -33,9 +33,16 @@ docker compose -f /opt/wallet/docker-compose.yml up -d --no-deps backend
 
 ## Code Standards
 
-- **Language**: All code, comments, error messages, and documentation in English
+- **No comments and no docstrings.** Do not write them, and do not add them back
+  when editing existing code. Names, types and small functions carry the meaning;
+  if something needs explaining, rename it or split it. Reasoning about *why* a
+  change was made goes in the commit message, not the source.
+  The only exceptions are directives the tooling needs: `#!` shebangs,
+  `# noqa`, `# type: ignore`, `eslint-disable`, `@ts-expect-error`,
+  `/// <reference ... />`.
+- **Language**: All code, error messages, and documentation in English
 - **Best practices**: Use modular architecture, proven patterns, and clean separation of concerns
-- **Error handling**: Use standardized error codes (see `app/core/exceptions.py`)
+- **Error handling**: Use standardized error codes (see `app/domain/errors.py`)
 
 ## Python Code Standards
 
@@ -106,24 +113,59 @@ npm run preview  # Preview production build
 
 ### Backend Structure (app/)
 
-- `api/` - FastAPI routers (auth, currencies, storage, transactions, analytics, etc.)
-- `core/` - Config (pydantic-settings), database (async SQLAlchemy), security (JWT/bcrypt), dependencies (OAuth2)
-- `models/` - SQLAlchemy ORM models with user_id scoping for multi-tenancy
-- `schemas/` - Pydantic request/response schemas
-- `services/` - Business logic (analytics with complex SQL aggregations)
+The backend is layered, and **dependencies point inward only**:
+
+```
+api  ──►  application  ──►  domain
+               ▲
+        infrastructure (implements application's ports)
+```
+
+- `domain/` — pure business rules. **No FastAPI, no SQLAlchemy, no settings, no clock.**
+  Money conversion, the reporting calendar, balance movement, profit/expense
+  derivation, exchange-rate resolution, transaction invariants, domain errors.
+- `application/` — use cases. Depend on the `Protocol` ports in
+  `application/ports.py`, never on a session. This is where "what happens when a
+  user does X" lives.
+- `infrastructure/` — the implementations: SQLAlchemy repositories
+  (`infrastructure/db/repositories/`), OAuth provider clients, crypto adapters.
+- `api/` — FastAPI routers as thin adapters. `api/container.py` is the
+  composition root, the only module that knows which implementation backs a port.
+  `api/errors.py` is the only place a domain error is assigned an HTTP status.
+- `core/` — config, engine/session, JWT+bcrypt primitives, auth dependency.
+- `models/` — SQLAlchemy ORM, every record scoped by `user_id`.
+- `schemas/` — Pydantic request/response contracts.
+
+**The dependency rule is enforced by `tests/test_architecture.py`** — it parses
+every import and fails if a layer reaches outward. Do not add a framework import
+to `domain/`; move the impure part into `infrastructure/` and define a port.
 
 Key patterns:
 
-- All endpoints use async/await with AsyncSession
-- JWT authentication via OAuth2PasswordBearer dependency
-- All database records scoped to user_id (multi-tenant)
+- Endpoints are async; the session never leaves `infrastructure/`
+- JWT in an HttpOnly cookie via the `get_current_user` dependency
+- All database records scoped to `user_id` (multi-tenant)
+- Money is `Decimal` internally and `float` at the API boundary — Pydantic
+  serialises a `Decimal` as a JSON *string*, which would break every consumer
+- Every endpoint declares a `response_model`; an untyped dict response is a bug
 
 ### Frontend Structure (src/)
 
 - `api/` - Axios client with auto-inject JWT tokens and 401 redirect handling
-- `stores/` - Pinia stores (auth with localStorage persistence, references for cached data)
-- `views/` - Page components (Dashboard, Transactions, Expenses, Settings, etc.)
+- `features/<name>/model/` - **pure, testable logic for a feature.** No Vue
+  imports: plain functions over the API types, with a `.spec.ts` beside them.
+  Derived figures belong here, not in a view's `computed`.
+- `composables/` - reactive glue (`useAsync`, `useDateRange`, `useNarrowViewport`)
+- `components/` - `Base*` reusables and feature components
+- `stores/` - Pinia stores (auth with localStorage persistence, references cache)
+- `views/` - page composition; they wire model + composables to markup
 - `router/` - Vue Router with guest/protected route guards
+
+```bash
+npm run test        # vitest
+npm run lint        # eslint
+npm run type-check  # vue-tsc
+```
 
 Key patterns:
 

@@ -1,0 +1,7 @@
+{
+  "model": "currency_catalog",
+  "records": [
+    { "code": "USD", "symbol": "$", "name": "US Dollar", "currency_type": "fiat" },
+    { "code": "EUR", "symbol": "€", "name": "Euro", "currency_type": "fiat" }
+  ]
+}

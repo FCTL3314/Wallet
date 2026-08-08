@@ -1,0 +1,8 @@
+{
+  "model": "storage_location",
+  "records": [
+    { "name": "Chase Bank" },
+    { "name": "Savings Account" },
+    { "name": "Cash" }
+  ]
+}

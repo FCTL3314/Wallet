@@ -135,8 +135,6 @@ function groupLabel(value: GroupBy): string {
   }
 }
 
-/* ── Stacked layout (bottom sheet) ──────────────────────── */
-
 .period-controls--stacked {
   display: flex;
   flex-direction: column;

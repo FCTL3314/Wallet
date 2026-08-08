@@ -2,9 +2,7 @@ from pydantic import BaseModel, field_validator
 
 
 class CurrencyCreate(BaseModel):
-    # Option 1: link to catalog entry (code/symbol/name filled automatically)
     catalog_id: int | None = None
-    # Option 2: custom currency (catalog_id stays null)
     code: str | None = None
     symbol: str | None = None
     name: str | None = None
@@ -42,7 +40,7 @@ class CatalogCurrencyResponse(BaseModel):
     code: str
     symbol: str
     name: str
-    currency_type: str  # "fiat" | "crypto"
+    currency_type: str
     has_rates: bool
 
     model_config = {"from_attributes": True}

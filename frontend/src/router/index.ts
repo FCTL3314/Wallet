@@ -13,7 +13,6 @@ import { useAuthStore } from '../stores/auth'
 declare module 'vue-router' {
   interface RouteMeta {
     guest?: boolean
-    /** Reachable in both states — neither guard redirects away from it. */
     public?: boolean
     eyebrow?: string
     title?: string
@@ -60,9 +59,6 @@ const routes = [
     path: '/oauth/callback',
     name: 'OAuthCallback',
     component: () => import('../views/OAuthCallbackView.vue'),
-    // The session cookie is already set by the time we land here, so `guest`
-    // would bounce every successful sign-in straight to Dashboard and the view
-    // could never render — including its failure state.
     meta: { public: true },
   },
   {

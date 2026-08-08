@@ -1,5 +1,3 @@
-"""Password policy rules — must stay in sync with frontend Yup schema."""
-
 import re
 from typing import Callable
 
@@ -12,5 +10,4 @@ _RULES: list[tuple[Callable[[str], bool], str]] = [
 
 
 def validate_password(password: str) -> list[str]:
-    """Returns list of failed rule messages. Empty list means password is valid."""
     return [msg for check, msg in _RULES if not check(password)]

@@ -51,13 +51,11 @@ async def test_delete_nonexistent(auth_client):
 
 
 async def test_multi_tenancy(auth_client, other_auth_client):
-    # User A creates a currency
     create = await auth_client.post(
         "/api/currencies/", json={"code": "USD", "symbol": "$"}
     )
     assert create.status_code == 201
 
-    # User B should not see it
     resp = await other_auth_client.get("/api/currencies/")
     assert resp.status_code == 200
     assert len(resp.json()) == 0

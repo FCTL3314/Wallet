@@ -58,7 +58,6 @@ async def test_login_nonexistent_email(client):
 
 
 async def test_refresh_success(client, test_user):
-    # Login first — httpx stores cookies automatically
     await client.post(
         "/api/auth/login",
         json={"email": "test@wallet.app", "password": "Test1234"},
@@ -66,7 +65,6 @@ async def test_refresh_success(client, test_user):
 
     resp = await client.post("/api/auth/refresh")
     assert resp.status_code == 204
-    # New cookies issued
     assert "access_token" in resp.cookies
     assert "refresh_token" in resp.cookies
 
@@ -78,10 +76,8 @@ async def test_refresh_revoked_token(client, test_user):
     )
     old_refresh = client.cookies.get("refresh_token")
 
-    # First refresh — rotates the token, httpx gets new cookies
     await client.post("/api/auth/refresh")
 
-    # Restore the now-revoked refresh token
     client.cookies.set("refresh_token", old_refresh)
 
     resp = await client.post("/api/auth/refresh")
@@ -103,7 +99,6 @@ async def test_logout(client, test_user):
     resp = await client.post("/api/auth/logout")
     assert resp.status_code == 204
 
-    # Cookies cleared — refresh should fail
     resp = await client.post("/api/auth/refresh")
     assert resp.status_code == 401
 

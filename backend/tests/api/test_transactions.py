@@ -115,7 +115,6 @@ async def test_amount_negative_rejected(auth_client, ref_data):
 async def test_fk_ownership_income_source(
     auth_client, other_user, db_session, ref_data
 ):
-    """income_source_id belonging to another user should be rejected."""
     from app.models import IncomeSource
 
     other_source = IncomeSource(name="Other Salary", user_id=other_user.id)
@@ -140,7 +139,6 @@ async def test_fk_ownership_income_source(
 async def test_fk_ownership_expense_category(
     auth_client, other_user, db_session, ref_data
 ):
-    """expense_category_id belonging to another user should be rejected (using type=income)."""
     from app.models import ExpenseCategory
 
     other_cat = ExpenseCategory(name="Other Food", user_id=other_user.id)
@@ -163,7 +161,6 @@ async def test_fk_ownership_expense_category(
 
 
 async def test_currency_mismatch_rejected(auth_client, ref_data, db_session, test_user):
-    """Transaction currency that differs from storage account currency should be rejected."""
     from app.models import Currency
 
     other_currency = Currency(code="EUR", symbol="€", user_id=test_user.id)
@@ -187,7 +184,6 @@ async def test_currency_mismatch_rejected(auth_client, ref_data, db_session, tes
 async def test_update_income_source_to_other_user(
     auth_client, other_user, db_session, ref_data
 ):
-    """Updating income_source_id to another user's source should be rejected."""
     from app.models import IncomeSource
 
     create = await auth_client.post(
@@ -234,7 +230,6 @@ async def test_filter_by_type(auth_client, ref_data):
 
 
 async def test_filter_by_type_no_expense(auth_client, ref_data):
-    """Filtering by expense type returns empty since expense transactions cannot be created."""
     resp = await auth_client.get("/api/transactions/", params={"type": "expense"})
     assert resp.status_code == 200
     assert resp.json() == []
@@ -358,7 +353,6 @@ async def test_summary_empty(auth_client, ref_data):
 
 
 async def test_summary_covers_all_rows_not_just_a_page(auth_client, ref_data):
-    """Totals must reflect every matching row, not the paginated slice the list returns."""
     for i in range(5):
         await _create_income(auth_client, ref_data, "100.00", f"2025-08-{i + 1:02d}")
 

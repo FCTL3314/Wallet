@@ -1,10 +1,3 @@
-// Coerce monetary fields returned by the backend (Pydantic Decimal → JSON string)
-// from string to number, recursively. Run inside the global Axios response interceptor
-// so views can trust the TS interfaces that say `amount: number`.
-//
-// Two categories of fields:
-//  - direct money keys: the value at the key is a string number → Number(...)
-//  - record-of-money keys: the value is { [k]: stringNumber } → coerce values
 
 const MONEY_KEYS = new Set([
   'amount',

@@ -14,7 +14,6 @@ const app = createApp(App)
 const pinia = createPinia()
 app.use(pinia)
 
-// Restore session from cookie before router guard runs
 const authStore = useAuthStore()
 await authStore.fetchUser()
 

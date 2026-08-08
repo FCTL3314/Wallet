@@ -1,4 +1,3 @@
-// Re-export analytics response types for convenient importing
 export type {
   GroupBy,
   SummaryEntry,
@@ -14,7 +13,6 @@ export type {
   RateCoverageEntry,
 } from '../api/analytics'
 
-// Re-export currency rate types for convenient importing
 export type {
   CatalogCurrency,
   RateInfo,

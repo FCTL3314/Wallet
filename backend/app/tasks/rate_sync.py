@@ -20,7 +20,6 @@ logger = logging.getLogger(__name__)
 
 _COINGECKO_MAX_PER_PAGE = 250
 
-# Matches the scale of ExchangeRate.rate — Numeric(28, 12).
 _RATE_QUANTUM = Decimal("1E-12")
 
 
@@ -42,7 +41,7 @@ def refresh_fiat_rates(self):
     except NonRetryableHTTPError as exc:
         logger.error("Fiat rate sync non-retryable HTTP error: %s", exc)
     except httpx.TransportError:
-        raise  # autoretry_for handles connection-level errors
+        raise
     except Exception:
         logger.exception("Unexpected error in fiat rate sync")
 
@@ -86,16 +85,11 @@ async def _async_refresh_fiat_rates() -> None:
         if not isinstance(rate_value, (int, float)) or rate_value <= 0:
             logger.debug("Skipping invalid rate for %s: %r", code, rate_value)
             continue
-        # Invert with Decimal: the API gives USD->code and we store code->USD.
-        # A binary float reciprocal would bake in rounding error that then
-        # compounds when two stored rates are divided to form a cross-rate.
         try:
             inverted = Decimal("1") / Decimal(str(rate_value))
         except (InvalidOperation, ZeroDivisionError):
             logger.debug("Skipping uninvertible rate for %s: %r", code, rate_value)
             continue
-        # The rate column is Numeric(28, 12); anything smaller would be stored
-        # as 0 and later divided by when building cross-rates.
         if inverted.quantize(_RATE_QUANTUM) == 0:
             logger.warning(
                 "Skipping rate for %s: 1/%r underflows the stored precision",
@@ -159,7 +153,7 @@ def refresh_crypto_rates(self):
     except NonRetryableHTTPError as exc:
         logger.error("Crypto rate sync non-retryable HTTP error: %s", exc)
     except httpx.TransportError:
-        raise  # autoretry_for handles connection-level errors
+        raise
     except Exception:
         logger.exception("Unexpected error in crypto rate sync")
 
@@ -170,7 +164,6 @@ async def _async_refresh_crypto_rates() -> None:
         headers["x-cg-demo-api-key"] = settings.COINGECKO_API_KEY
 
     total_pages = math.ceil(settings.CRYPTO_CATALOG_SIZE / _COINGECKO_MAX_PER_PAGE)
-    # Sleep between pages: free tier ~5-15 req/min; demo tier ~30 req/min
     inter_page_sleep = 5 if settings.COINGECKO_API_KEY else 15
 
     today = datetime.now(timezone.utc).date()
@@ -222,8 +215,6 @@ async def _async_refresh_crypto_rates() -> None:
         price_usd = coin.get("current_price")
         if not isinstance(price_usd, (int, float)) or price_usd <= 0:
             continue
-        # Sub-picodollar tokens would be stored as 0 by Numeric(28, 12) and then
-        # divided by when building cross-rates.
         try:
             price = Decimal(str(price_usd))
         except InvalidOperation:
@@ -275,19 +266,10 @@ async def _async_refresh_crypto_rates() -> None:
     name="app.tasks.rate_sync.prune_exchange_rates",
 )
 def prune_exchange_rates():
-    """Downsample exchange rates older than the retention window."""
     return asyncio.run(_async_prune_exchange_rates())
 
 
 async def _async_prune_exchange_rates() -> int:
-    """Keep one row per (from_code, to_code) per month beyond the retention window.
-
-    The table grows by ~160 fiat + up to CRYPTO_CATALOG_SIZE crypto rows every day
-    and nothing ever removed them. Rates cannot simply be deleted by age, because
-    historical conversion looks up the newest rate at or before each period end.
-    Keeping the last row of each calendar month preserves that lookup exactly —
-    every period end is a month end — while bounding the table's growth.
-    """
     cutoff = datetime.now(timezone.utc).date() - timedelta(
         days=settings.EXCHANGE_RATE_RETENTION_DAYS
     )

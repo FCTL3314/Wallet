@@ -1,0 +1,39 @@
+{
+  "model": "balance_snapshot",
+  "records": [
+    { "date": "2025-08-31", "account": ["Chase Bank", "USD"], "amount": "11500.00" },
+    { "date": "2025-08-31", "account": ["Chase Bank", "EUR"], "amount": "320.00" },
+    { "date": "2025-08-31", "account": ["Savings Account", "USD"], "amount": "8000.00" },
+    { "date": "2025-08-31", "account": ["Cash", "USD"], "amount": "380.00" },
+
+    { "date": "2025-09-30", "account": ["Chase Bank", "USD"], "amount": "14750.00" },
+    { "date": "2025-09-30", "account": ["Chase Bank", "EUR"], "amount": "320.00" },
+    { "date": "2025-09-30", "account": ["Savings Account", "USD"], "amount": "8250.00" },
+    { "date": "2025-09-30", "account": ["Cash", "USD"], "amount": "420.00" },
+
+    { "date": "2025-10-31", "account": ["Chase Bank", "USD"], "amount": "18300.00" },
+    { "date": "2025-10-31", "account": ["Chase Bank", "EUR"], "amount": "320.00" },
+    { "date": "2025-10-31", "account": ["Savings Account", "USD"], "amount": "8250.00" },
+    { "date": "2025-10-31", "account": ["Cash", "USD"], "amount": "390.00" },
+
+    { "date": "2025-11-30", "account": ["Chase Bank", "USD"], "amount": "22650.00" },
+    { "date": "2025-11-30", "account": ["Chase Bank", "EUR"], "amount": "820.00" },
+    { "date": "2025-11-30", "account": ["Savings Account", "USD"], "amount": "8250.00" },
+    { "date": "2025-11-30", "account": ["Cash", "USD"], "amount": "350.00" },
+
+    { "date": "2025-12-31", "account": ["Chase Bank", "USD"], "amount": "26100.00" },
+    { "date": "2025-12-31", "account": ["Chase Bank", "EUR"], "amount": "820.00" },
+    { "date": "2025-12-31", "account": ["Savings Account", "USD"], "amount": "8560.00" },
+    { "date": "2025-12-31", "account": ["Cash", "USD"], "amount": "1100.00" },
+
+    { "date": "2026-01-31", "account": ["Chase Bank", "USD"], "amount": "29900.00" },
+    { "date": "2026-01-31", "account": ["Chase Bank", "EUR"], "amount": "820.00" },
+    { "date": "2026-01-31", "account": ["Savings Account", "USD"], "amount": "8560.00" },
+    { "date": "2026-01-31", "account": ["Cash", "USD"], "amount": "950.00" },
+
+    { "date": "2026-02-28", "account": ["Chase Bank", "USD"], "amount": "34700.00" },
+    { "date": "2026-02-28", "account": ["Chase Bank", "EUR"], "amount": "820.00" },
+    { "date": "2026-02-28", "account": ["Savings Account", "USD"], "amount": "8835.00" },
+    { "date": "2026-02-28", "account": ["Cash", "USD"], "amount": "780.00" }
+  ]
+}

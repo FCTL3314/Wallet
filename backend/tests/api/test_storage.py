@@ -1,6 +1,3 @@
-# --- Storage Locations ---
-
-
 async def test_create_location(auth_client):
     resp = await auth_client.post("/api/storage-locations/", json={"name": "Bank"})
     assert resp.status_code == 201
@@ -29,11 +26,7 @@ async def test_delete_location_nonexistent(auth_client):
     assert resp.status_code == 404
 
 
-# --- Storage Accounts ---
-
-
 async def _create_loc_and_cur(auth_client):
-    """Helper to create a location and currency, returns (loc_id, cur_id)."""
     loc = await auth_client.post("/api/storage-locations/", json={"name": "Bank"})
     cur = await auth_client.post(
         "/api/currencies/", json={"code": "USD", "symbol": "$"}

@@ -6,7 +6,6 @@ from app.models.transaction import TransactionType
 
 
 async def _seed_transactions(db_session, user, ref_data):
-    """Create a set of income transactions for analytics tests."""
     account = ref_data["account"]
     currency = ref_data["currency"]
     income_source = ref_data["income_source"]
@@ -38,7 +37,6 @@ async def _seed_transactions(db_session, user, ref_data):
 
 
 async def test_summary_empty_period(auth_client, test_user, ref_data):
-    """Summary for a period with no data returns one entry per calendar month, all zeroed."""
     resp = await auth_client.get(
         "/api/analytics/summary",
         params={
@@ -115,7 +113,6 @@ async def test_summary_with_transactions(auth_client, test_user, ref_data, db_se
 
     jan = periods[0]
     assert float(jan["income"]) == 3000.0
-    # The opening snapshot is capital brought in, not profit earned in January.
     assert float(jan["profit"]) == 0.0
     assert float(jan["opening_capital"]["USD"]) == 2500.0
     assert jan["is_bootstrap"] is True
@@ -129,7 +126,6 @@ async def test_summary_with_transactions(auth_client, test_user, ref_data, db_se
     assert feb["is_measured"] is True
     assert float(feb["derived_expense"]) == 600.0
 
-    # February is the only accountable period, so every average is its own figure.
     assert float(feb["avg_income"]) == 3200.0
     assert float(feb["avg_profit"]) == 2600.0
     assert float(feb["avg_expense"]) == 600.0
@@ -139,7 +135,6 @@ async def test_summary_with_transactions(auth_client, test_user, ref_data, db_se
 async def test_summary_income_only_no_snapshots(
     auth_client, test_user, ref_data, db_session
 ):
-    """Income with no snapshots: profit is unmeasured, so no expense is derived."""
     account = ref_data["account"]
     currency = ref_data["currency"]
     income_source = ref_data["income_source"]
@@ -173,7 +168,6 @@ async def test_summary_income_only_no_snapshots(
     assert float(row["income"]) == 4000.0
     assert float(row["profit"]) == 0.0
     assert row["is_bootstrap"] is False
-    # Nothing was ever counted, so "spent it all" is not a conclusion to draw.
     assert row["is_measured"] is False
     assert float(row["derived_expense"]) == 0.0
     assert data["stats"]["accountable_period_count"] == 0
@@ -223,10 +217,8 @@ async def test_income_by_source(auth_client, test_user, ref_data, db_session):
     assert resp.status_code == 200
     data = resp.json()
     assert len(data["periods"]) == 2
-    # Each period should have the "Salary" source
     for period in data["periods"]:
         assert "Salary" in period["sources"]
-    # The range totals are a rollup of the same cells, not a separate query.
     assert float(data["total"]) == sum(float(p["total"]) for p in data["periods"])
     assert set(data["totals"]) == {"Salary"}
 
@@ -334,7 +326,6 @@ async def test_expense_template(auth_client, test_user, ref_data, db_session):
     assert resp.status_code == 200
     data = resp.json()
 
-    # ref_data has Food=500, plus Tax=200
     assert float(data["total"]) == 700.0
     assert float(data["without_tax"]) == 500.0
     assert len(data["items"]) == 2
@@ -343,12 +334,6 @@ async def test_expense_template(auth_client, test_user, ref_data, db_session):
 async def test_balance_uses_latest_date_not_latest_insert(
     auth_client, test_user, ref_data, db_session
 ):
-    """A back-filled older snapshot must not become the current balance.
-
-    Snapshots can be entered in any order, so the row inserted last is not the
-    row with the latest date. Ranking by id alone made one forgotten month
-    override the true balance for every period after it.
-    """
     account = ref_data["account"]
 
     db_session.add(
@@ -361,7 +346,6 @@ async def test_balance_uses_latest_date_not_latest_insert(
     )
     await db_session.flush()
 
-    # Back-fill an earlier month afterwards, so it gets the higher id.
     db_session.add(
         BalanceSnapshot(
             user_id=test_user.id,
@@ -385,7 +369,6 @@ async def test_balance_uses_latest_date_not_latest_insert(
 async def test_summary_keeps_income_in_bootstrap_period(
     auth_client, test_user, ref_data, db_session
 ):
-    """Opening-balance periods must still report the income received in them."""
     account = ref_data["account"]
 
     db_session.add(
@@ -422,9 +405,7 @@ async def test_summary_keeps_income_in_bootstrap_period(
 
     row = data["periods"][0]
     assert row["is_bootstrap"] is True
-    # Income is real money received and is reported...
     assert float(row["income"]) == 2500.0
-    # ...while the opening balance is not booked as profit.
     assert float(data["stats"]["total_income"]) == 2500.0
     assert float(data["stats"]["total_profit"]) == 0.0
 
@@ -432,7 +413,6 @@ async def test_summary_keeps_income_in_bootstrap_period(
 async def _account_at_new_location(
     db_session, user, currency_id: int, location_name: str
 ):
-    """Create another storage account for an existing currency, at a new location."""
     from app.models import StorageAccount, StorageLocation
 
     location = StorageLocation(name=location_name, user_id=user.id)
@@ -447,7 +427,6 @@ async def _account_at_new_location(
 
 
 async def _new_currency_account(db_session, user, code: str, location_name: str):
-    """Create a storage account in a brand new currency and location."""
     from app.models import Currency
 
     currency = Currency(code=code, symbol=code[0], user_id=user.id)
@@ -462,7 +441,6 @@ async def _new_currency_account(db_session, user, code: str, location_name: str)
 async def test_summary_new_account_opening_balance_is_not_profit(
     auth_client, test_user, ref_data, db_session
 ):
-    """Connecting an account that already held money must not book it as profit."""
     account = ref_data["account"]
     db_session.add_all(
         [
@@ -480,7 +458,6 @@ async def test_summary_new_account_opening_balance_is_not_profit(
             ),
         ]
     )
-    # A second account joins in February carrying a balance it has held for years.
     second = await _account_at_new_location(
         db_session, test_user, ref_data["currency"].id, "Broker"
     )
@@ -505,18 +482,15 @@ async def test_summary_new_account_opening_balance_is_not_profit(
     assert resp.status_code == 200
     feb = resp.json()["periods"][1]
 
-    # Only the account that already existed contributes to profit.
     assert float(feb["profit"]) == 200.0
     assert float(feb["balance_change"]["USD"]) == 200.0
     assert float(feb["opening_capital"]["USD"]) == 500000.0
-    # The money is still part of what the user holds, just not part of what they earned.
     assert float(feb["balances"]["USD"]) == 501200.0
 
 
 async def test_summary_unmeasured_period_excluded_from_averages(
     auth_client, test_user, ref_data, db_session
 ):
-    """A month with no fresh snapshot must not drag the averages toward zero."""
     account = ref_data["account"]
     db_session.add_all(
         [
@@ -534,7 +508,6 @@ async def test_summary_unmeasured_period_excluded_from_averages(
             ),
         ]
     )
-    # March has income but was never snapshotted — the balance only carries forward.
     db_session.add(
         Transaction(
             user_id=test_user.id,
@@ -562,10 +535,8 @@ async def test_summary_unmeasured_period_excluded_from_averages(
 
     assert march["is_measured"] is False
     assert float(march["derived_expense"]) == 0.0
-    # Only February is accountable, so its profit is the average, undiluted by March.
     assert data["stats"]["accountable_period_count"] == 1
     assert float(march["avg_profit"]) == 2000.0
-    # Income received in March is still reported and still counted in the total.
     assert float(march["income"]) == 9999.0
     assert float(data["stats"]["total_income"]) == 9999.0
 
@@ -573,7 +544,6 @@ async def test_summary_unmeasured_period_excluded_from_averages(
 async def test_summary_averages_share_one_denominator(
     auth_client, test_user, ref_data, db_session
 ):
-    """avg_income - avg_profit must reconcile with avg_expense."""
     account = ref_data["account"]
     amounts = [
         ("2025-01-31", "1000.00"),
@@ -589,7 +559,6 @@ async def test_summary_averages_share_one_denominator(
                 amount=Decimal(amount),
             )
         )
-    # Income lands in February only; March is snapshotted but earns nothing.
     db_session.add(
         Transaction(
             user_id=test_user.id,
@@ -614,18 +583,15 @@ async def test_summary_averages_share_one_denominator(
     assert resp.status_code == 200
     stats = resp.json()["stats"]
 
-    # February and March are accountable: income 2000/0, profit 500/300.
     assert stats["accountable_period_count"] == 2
     assert float(stats["avg_income"]) == 1000.0
     assert float(stats["avg_profit"]) == 400.0
-    # Expense is averaged from the per-period figures, not from the two averages.
     assert float(stats["avg_expense"]) == 750.0
 
 
 async def test_summary_income_window_covers_whole_first_period(
     auth_client, test_user, ref_data, db_session
 ):
-    """A mid-month date_from still renders a whole month, so it must count the whole month."""
     db_session.add(
         Transaction(
             user_id=test_user.id,
@@ -657,7 +623,6 @@ async def test_summary_income_window_covers_whole_first_period(
 async def test_summary_requires_target_currency_when_multi_currency(
     auth_client, test_user, ref_data, db_session
 ):
-    """Balances in different currencies must never be summed into one number."""
     await _new_currency_account(db_session, test_user, "EUR", "Broker")
 
     resp = await auth_client.get(
@@ -671,7 +636,6 @@ async def test_summary_requires_target_currency_when_multi_currency(
 async def test_summary_falls_back_to_base_currency(
     auth_client, test_user, ref_data, db_session
 ):
-    """The base currency preference is what resolves an ambiguous multi-currency request."""
     await _new_currency_account(db_session, test_user, "EUR", "Broker")
     test_user.base_currency_code = "USD"
     await db_session.flush()
@@ -687,7 +651,6 @@ async def test_summary_falls_back_to_base_currency(
 async def test_explain_matches_the_summary_row_it_describes(
     auth_client, test_user, ref_data, db_session
 ):
-    """The breakdown must never disagree with the number it is explaining."""
     account = ref_data["account"]
     db_session.add_all(
         [
@@ -736,7 +699,6 @@ async def test_explain_matches_the_summary_row_it_describes(
 async def test_explain_dates_a_delta_by_period_boundaries_not_snapshot_dates(
     auth_client, test_user, ref_data, db_session
 ):
-    """A period is measured edge to edge whatever dates its snapshots carry."""
     account = ref_data["account"]
     db_session.add_all(
         [
@@ -803,12 +765,6 @@ async def test_explain_flags_an_account_opened_this_period(
 async def test_snapshot_timeline_movement_matches_the_summary(
     auth_client, test_user, ref_data, db_session
 ):
-    """The timeline and the dashboard must report the same movement.
-
-    Both now roll up ``split_balance_movement``, so a month whose snapshots fall
-    on the period boundaries has to produce one number, not two. This is the
-    regression that made the two pages disagree.
-    """
     account = ref_data["account"]
     db_session.add_all(
         [
@@ -838,7 +794,6 @@ async def test_snapshot_timeline_movement_matches_the_summary(
     assert resp.status_code == 200
     entries = resp.json()
 
-    # Newest first, so February leads.
     assert [e["date"] for e in entries] == ["2025-02-28", "2025-01-31"]
     feb_usd = next(c for c in entries[0]["currencies"] if c["code"] == "USD")
 
@@ -849,7 +804,6 @@ async def test_snapshot_timeline_movement_matches_the_summary(
 async def test_snapshot_timeline_reports_opening_capital_separately(
     auth_client, test_user, ref_data, db_session
 ):
-    """A newly tracked account must not read as a sudden gain on the timeline."""
     account = ref_data["account"]
     db_session.add_all(
         [
@@ -900,11 +854,6 @@ async def test_snapshot_timeline_reports_opening_capital_separately(
 async def test_snapshot_timeline_compares_against_the_entry_before_the_window(
     auth_client, test_user, ref_data, db_session
 ):
-    """The first visible entry is measured against the snapshot that precedes it.
-
-    Narrowing the date filter must not turn a known movement into a fresh start,
-    which is what happens when the comparison is done over the filtered list.
-    """
     account = ref_data["account"]
     db_session.add_all(
         [
@@ -940,7 +889,6 @@ async def test_snapshot_timeline_compares_against_the_entry_before_the_window(
 async def test_snapshot_timeline_marks_carried_forward_rows_uneditable(
     auth_client, test_user, ref_data, db_session
 ):
-    """A row showing last month's number has no snapshot to edit on this date."""
     account = ref_data["account"]
     second = await _account_at_new_location(
         db_session, test_user, ref_data["currency"].id, "Broker"
@@ -990,7 +938,6 @@ async def test_snapshot_timeline_marks_carried_forward_rows_uneditable(
 async def test_income_by_source_total_matches_the_summary_income(
     auth_client, test_user, ref_data, db_session
 ):
-    """The donut and the summary row read the same income matrix."""
     account = ref_data["account"]
     db_session.add_all(
         [
@@ -1024,9 +971,7 @@ async def test_income_by_source_total_matches_the_summary_income(
     march_sources = by_source_body["periods"][0]
 
     assert float(march_sources["total"]) == float(march_row["income"]) == 1500.0
-    # An income transaction with no source still has to appear somewhere.
     assert float(march_sources["sources"]["Other"]) == 300.0
-    # The range total is the same number the summary reports as total income.
     assert (
         float(by_source_body["total"])
         == float(summary.json()["stats"]["total_income"])

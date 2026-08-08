@@ -14,7 +14,6 @@ export const useReferencesStore = defineStore('references', () => {
   const loaded = ref(false)
   const error = ref<string | null>(null)
 
-  // O(1) lookup maps — recomputed only when source arrays change
   const _currencyById = computed(() => new Map(currencies.value.map((c) => [c.id, c])))
   const _currencyByCode = computed(() => new Map(currencies.value.map((c) => [c.code, c])))
   const _locationById = computed(() => new Map(storageLocations.value.map((l) => [l.id, l])))

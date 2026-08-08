@@ -457,8 +457,6 @@ const submitPassword = handlePasswordSubmit(async (values) => {
 .settings-single { display: flex; flex-direction: column; gap: var(--gap-section); }
 .settings-single .card { max-width: 560px; }
 
-/* ── Appearance section ─────────────────────────────────── */
-
 .appearance-section {
   display: flex;
   flex-direction: column;
@@ -492,8 +490,6 @@ const submitPassword = handlePasswordSubmit(async (values) => {
   color: var(--ink-3);
 }
 
-/* ── Guide section ──────────────────────────────────────── */
-
 .guide-section {
   display: flex;
   align-items: center;
@@ -507,8 +503,6 @@ const submitPassword = handlePasswordSubmit(async (values) => {
   margin: 0;
   line-height: 1.5;
 }
-
-/* ── Export section ─────────────────────────────────────── */
 
 .export-section {
   display: flex;
@@ -579,8 +573,6 @@ const submitPassword = handlePasswordSubmit(async (values) => {
   font-size: 13px;
   color: var(--text-secondary);
 }
-
-/* ── Account forms ──────────────────────────────────────── */
 
 .current-email {
   font-size: 0.875rem;

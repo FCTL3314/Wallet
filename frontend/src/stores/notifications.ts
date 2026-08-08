@@ -9,7 +9,7 @@ export interface AppNotification {
   title: string
   message?: string
   action?: { label: string; handler: () => void }
-  duration: number // ms; 0 = persistent
+  duration: number
 }
 
 export const useNotificationsStore = defineStore('notifications', () => {

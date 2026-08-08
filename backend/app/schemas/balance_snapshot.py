@@ -4,9 +4,6 @@ from decimal import Decimal
 from pydantic import BaseModel
 
 
-# A snapshot states what an account holds, not how much moved. Zero is a real
-# balance and a credit card or margin account is legitimately negative, so
-# unlike a transaction amount this field carries no sign constraint.
 class BalanceSnapshotCreate(BaseModel):
     storage_account_id: int
     date: datetime.date

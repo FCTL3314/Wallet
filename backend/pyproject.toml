@@ -36,6 +36,9 @@ wallet-sdk = { path = "../wallet-sdk" }
 [tool.setuptools.packages.find]
 include = ["app*"]
 
+[tool.ruff.lint]
+extend-select = ["A"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
