@@ -733,10 +733,10 @@ async def test_explain_matches_the_summary_row_it_describes(
     assert data["period_end"] == "2025-02-28"
 
 
-async def test_explain_reports_the_snapshot_dates_behind_a_delta(
+async def test_explain_dates_a_delta_by_period_boundaries_not_snapshot_dates(
     auth_client, test_user, ref_data, db_session
 ):
-    """Snapshots dated well before the period end must be visible as such."""
+    """A period is measured edge to edge whatever dates its snapshots carry."""
     account = ref_data["account"]
     db_session.add_all(
         [
@@ -763,9 +763,10 @@ async def test_explain_reports_the_snapshot_dates_behind_a_delta(
     assert resp.status_code == 200
     entry = resp.json()["accounts"][0]
 
-    # February's closing balance is really a measurement taken on the 3rd.
-    assert entry["opening"]["date"] == "2025-01-05"
-    assert entry["closing"]["date"] == "2025-02-03"
+    assert entry["opening"]["date"] == "2025-02-01"
+    assert entry["closing"]["date"] == "2025-02-28"
+    assert entry["opening"]["measured_on"] == "2025-01-05"
+    assert entry["closing"]["measured_on"] == "2025-02-03"
     assert float(entry["delta"]) == -500.0
     assert entry["is_opening_capital"] is False
     assert entry["remeasured_in_period"] is True

@@ -24,10 +24,17 @@ from app.services.analytics.money import build_converter
 from app.services.analytics.periods import GroupBy, _generate_periods
 
 
-def _snapshot_ref(balance: AccountBalance | None) -> dict | None:
+def _snapshot_ref(balance: AccountBalance | None, as_of: date) -> dict | None:
+    """A balance at a period boundary, tagged with when it was last measured.
+
+    ``date`` is the boundary the figure belongs to, not the day the snapshot
+    behind it was taken: a period runs from its first to its last calendar day
+    whatever dates the underlying measurements happen to carry. ``measured_on``
+    keeps that provenance available without letting it stand in for the boundary.
+    """
     if balance is None:
         return None
-    return {"date": balance.as_of, "amount": balance.amount}
+    return {"date": as_of, "amount": balance.amount, "measured_on": balance.as_of}
 
 
 async def _income_rows(
@@ -131,8 +138,8 @@ async def explain_period(
             "account_id": movement.account_id,
             "label": account_label(directory, movement.account_id),
             "currency": movement.currency,
-            "opening": _snapshot_ref(movement.opening),
-            "closing": _snapshot_ref(movement.closing),
+            "opening": _snapshot_ref(movement.opening, start),
+            "closing": _snapshot_ref(movement.closing, end),
             "delta": movement.delta,
             "is_opening_capital": movement.is_opening_capital,
             "remeasured_in_period": movement.account_id in remeasured,

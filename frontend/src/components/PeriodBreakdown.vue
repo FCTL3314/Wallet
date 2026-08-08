@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { PhWarning } from '@phosphor-icons/vue'
-import { analyticsApi, type ExplainParams, type PeriodExplain } from '../api/analytics'
+import {
+  analyticsApi,
+  type ExplainParams,
+  type PeriodExplain,
+  type SnapshotRef,
+} from '../api/analytics'
 import { useAsync } from '../composables/useAsync'
 import { fmtMoney, fmtSignedMoney } from '../utils/format'
 
@@ -41,29 +45,14 @@ function fmtDate(iso: string): string {
   })
 }
 
-function daysBetween(from: string, to: string): number {
-  const a = new Date(from).getTime()
-  const b = new Date(to).getTime()
-  return Math.round((b - a) / 86_400_000)
-}
-
 /**
- * How stale the closing measurement is. A snapshot taken well before the period
- * ended means the row describes a window that does not match its label, which is
- * the single most confusing thing a balance-derived profit can do.
+ * Provenance of a boundary figure, for accounts whose balance was last counted
+ * on some other day. The boundary itself stays the period edge — the snapshot
+ * date only explains where the amount came from.
  */
-function staleness(closingDate: string): number {
-  const end = detail.value?.period_end
-  return end ? daysBetween(closingDate, end) : 0
+function measuredOn(ref: SnapshotRef): string | undefined {
+  return ref.measured_on === ref.date ? undefined : `Last counted ${fmtDate(ref.measured_on)}`
 }
-
-const STALE_DAYS = 5
-
-const hasStaleClosing = computed(() =>
-  (detail.value?.accounts ?? []).some(
-    (a) => a.closing && staleness(a.closing.date) > STALE_DAYS,
-  ),
-)
 
 // Reported per currency rather than as one sum: the transactions behind a period
 // can be denominated in several currencies, and adding those together would
@@ -85,15 +74,6 @@ const incomeTotals = computed(() =>
         Covers {{ fmtDate(detail.period_start) }} — {{ fmtDate(detail.period_end) }}.
       </p>
 
-      <div v-if="hasStaleClosing" class="bd-warn">
-        <PhWarning :size="16" weight="fill" class="bd-warn-icon" />
-        <span>
-          The closing balance below comes from a snapshot taken before this period ended, so
-          this row's profit describes the window between the two snapshot dates — not the
-          calendar period in its label.
-        </span>
-      </div>
-
       <section class="bd-section">
         <div class="label">Balance movement</div>
         <div class="bd-scroll">
@@ -101,8 +81,14 @@ const incomeTotals = computed(() =>
             <thead>
               <tr>
                 <th>Account</th>
-                <th class="col-num">Opening</th>
-                <th class="col-num">Closing</th>
+                <th class="col-num">
+                  Opening
+                  <span class="muted bd-col-date">{{ fmtDate(detail.period_start) }}</span>
+                </th>
+                <th class="col-num">
+                  Closing
+                  <span class="muted bd-col-date">{{ fmtDate(detail.period_end) }}</span>
+                </th>
                 <th class="col-num">Change</th>
               </tr>
             </thead>
@@ -117,25 +103,15 @@ const incomeTotals = computed(() =>
                   >carried forward</span>
                 </td>
                 <td class="col-num">
-                  <template v-if="acct.opening">
-                    <span class="num">{{ fmtMoney(acct.opening.amount, acct.currency) }}</span>
-                    <span class="muted bd-asof">as of {{ fmtDate(acct.opening.date) }}</span>
-                  </template>
+                  <span v-if="acct.opening" class="num" :title="measuredOn(acct.opening)">
+                    {{ fmtMoney(acct.opening.amount, acct.currency) }}
+                  </span>
                   <span v-else class="muted">not tracked yet</span>
                 </td>
                 <td class="col-num">
-                  <template v-if="acct.closing">
-                    <span class="num">{{ fmtMoney(acct.closing.amount, acct.currency) }}</span>
-                    <span
-                      class="muted bd-asof"
-                      :class="{ 'bd-asof--stale': staleness(acct.closing.date) > STALE_DAYS }"
-                    >
-                      as of {{ fmtDate(acct.closing.date) }}
-                      <template v-if="staleness(acct.closing.date) > STALE_DAYS">
-                        · {{ staleness(acct.closing.date) }}d before period end
-                      </template>
-                    </span>
-                  </template>
+                  <span v-if="acct.closing" class="num" :title="measuredOn(acct.closing)">
+                    {{ fmtMoney(acct.closing.amount, acct.currency) }}
+                  </span>
                   <span v-else class="muted">—</span>
                 </td>
                 <td class="col-num">
@@ -265,23 +241,6 @@ const incomeTotals = computed(() =>
   margin: 0;
 }
 
-.bd-warn {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--r-inner);
-  background: var(--warning-soft);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.bd-warn-icon {
-  flex-shrink: 0;
-  color: var(--warning-ink);
-  margin-top: 1px;
-}
-
 .bd-section {
   display: flex;
   flex-direction: column;
@@ -318,15 +277,12 @@ const incomeTotals = computed(() =>
   padding-right: 0;
 }
 
-.bd-asof {
+.bd-col-date {
   display: block;
-  font-size: 11px;
+  font-size: 10.5px;
+  font-weight: 400;
   margin-top: 2px;
   white-space: nowrap;
-}
-
-.bd-asof--stale {
-  color: var(--warning-ink);
 }
 
 .bd-opening {

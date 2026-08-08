@@ -113,8 +113,11 @@ export interface ExpenseTemplate {
 }
 
 export interface SnapshotRef {
+  /** Period boundary this balance belongs to, not the snapshot's own date. */
   date: string
   amount: number
+  /** Date of the snapshot the amount was carried forward from. */
+  measured_on: string
 }
 
 export interface ExplainAccount {
