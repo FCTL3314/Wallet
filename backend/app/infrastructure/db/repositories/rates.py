@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.domain.money import RateResult
 from app.domain.rates import USD, ManualQuote, Quote, RateCandidates, resolve
-from app.models.exchange_rate import ExchangeRate, UserExchangeRate
+from wallet_sdk.db.models import ExchangeRate, UserExchangeRate
 
 
 class SqlRateRepository:

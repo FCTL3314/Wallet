@@ -1,15 +1,15 @@
 from sqladmin import ModelView
 
-from app.models.balance_snapshot import BalanceSnapshot
-from app.models.currency import Currency
-from app.models.currency_catalog import CatalogSyncHistory, CurrencyCatalog
-from app.models.exchange_rate import ExchangeRate, UserExchangeRate
-from app.models.expense_category import ExpenseCategory
-from app.models.income_source import IncomeSource
-from app.models.refresh_token import RefreshToken
-from app.models.storage import StorageAccount, StorageLocation
-from app.models.transaction import Transaction
-from app.models.user import User
+from wallet_sdk.db.models import BalanceSnapshot
+from wallet_sdk.db.models import Currency
+from wallet_sdk.db.models import CatalogSyncHistory, CurrencyCatalog
+from wallet_sdk.db.models import ExchangeRate, UserExchangeRate
+from wallet_sdk.db.models import ExpenseCategory
+from wallet_sdk.db.models import IncomeSource
+from wallet_sdk.db.models import RefreshToken
+from wallet_sdk.db.models import StorageAccount, StorageLocation
+from wallet_sdk.db.models import Transaction
+from wallet_sdk.db.models import User
 
 
 class UserAdmin(ModelView, model=User):

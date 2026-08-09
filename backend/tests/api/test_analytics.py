@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.models import BalanceSnapshot, Transaction
-from app.models.transaction import TransactionType
+from wallet_sdk.enums import TransactionType
 
 
 async def _seed_transactions(db_session, user, ref_data):

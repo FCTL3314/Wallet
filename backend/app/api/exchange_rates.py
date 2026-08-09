@@ -9,7 +9,7 @@ from app.core.db_helpers import get_or_404
 from app.core.dependencies import get_current_user
 from app.domain.errors import NotFound
 from app.models import Currency, User
-from app.models.exchange_rate import ExchangeRate, UserExchangeRate
+from wallet_sdk.db.models import ExchangeRate, UserExchangeRate
 from app.schemas.exchange_rate import (
     RateInfoResponse,
     UserExchangeRateCreate,

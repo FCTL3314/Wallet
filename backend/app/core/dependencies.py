@@ -7,7 +7,7 @@ from app.core.database import get_db
 from app.core.redis import get_redis as _get_redis_pool
 from app.core.security import decode_access_token
 from app.domain.errors import InvalidToken, UserNotFound
-from app.models.user import User
+from wallet_sdk.db.models import User
 
 
 def get_redis() -> aioredis.Redis:

@@ -58,7 +58,7 @@ async def test_login_nonexistent_email(client):
 
 
 async def test_login_rejects_an_oauth_only_account(client, db_session):
-    from app.models.user import User
+    from wallet_sdk.db.models import User
 
     db_session.add(User(email="social@wallet.app", password_hash=None, github_id=4242))
     await db_session.flush()

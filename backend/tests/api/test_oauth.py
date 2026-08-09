@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.oauth import OAuthProfile
 from app.infrastructure.oauth.providers import PROVIDERS
-from app.models.user import User
+from wallet_sdk.db.models import User
 
 
 async def test_github_login_redirects(client: AsyncClient):

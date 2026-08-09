@@ -4,8 +4,8 @@ from decimal import Decimal
 from sqlalchemy import ForeignKey, Numeric, Date, Enum, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.database import Base
-from app.domain.transactions import TransactionType
+from wallet_sdk.db.base import Base
+from wallet_sdk.enums import TransactionType
 
 __all__ = ["Transaction", "TransactionType"]
 

@@ -3,8 +3,8 @@ from datetime import datetime, timezone
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.refresh_token import RefreshToken
-from app.models.user import User
+from wallet_sdk.db.models import RefreshToken
+from wallet_sdk.db.models import User
 
 
 class SqlUserRepository:

@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models.exchange_rate import ExchangeRate
+from wallet_sdk.db.models import ExchangeRate
 from app.tasks._engine import get_engine
 from app.tasks._http import NonRetryableHTTPError, RateLimitError, check_response
 

@@ -22,8 +22,8 @@ from app.models import (
     Transaction,
     User,
 )
-from app.models.currency_catalog import CurrencyCatalog
-from app.models.exchange_rate import ExchangeRate
+from wallet_sdk.db.models import CurrencyCatalog
+from wallet_sdk.db.models import ExchangeRate
 
 logger = logging.getLogger(__name__)
 

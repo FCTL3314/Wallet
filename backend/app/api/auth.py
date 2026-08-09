@@ -5,7 +5,7 @@ from fastapi import APIRouter, Cookie, Depends, Response, status
 from app.api.container import Auth
 from app.api.cookies import clear_auth_cookies, set_auth_cookies
 from app.core.dependencies import get_current_user
-from app.models.user import User
+from wallet_sdk.db.models import User
 from app.schemas.auth import (
     ChangeEmailRequest,
     ChangePasswordRequest,

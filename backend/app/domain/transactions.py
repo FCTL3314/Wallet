@@ -1,12 +1,8 @@
-import enum
 from dataclasses import dataclass
 
+from wallet_sdk.enums import TransactionType
+
 from app.domain.errors import CurrencyMismatch, ExpenseNotAllowed
-
-
-class TransactionType(str, enum.Enum):
-    income = "income"
-    expense = "expense"
 
 
 @dataclass(frozen=True)

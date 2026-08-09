@@ -4,7 +4,7 @@ from typing import Self
 
 from pydantic import BaseModel, model_validator
 
-from app.models.transaction import TransactionType
+from wallet_sdk.enums import TransactionType
 from app.schemas._validators import AmountPositiveMixin
 
 

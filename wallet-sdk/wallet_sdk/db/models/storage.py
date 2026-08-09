@@ -1,7 +1,7 @@
 from sqlalchemy import String, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.database import Base
+from wallet_sdk.db.base import Base
 
 
 class StorageLocation(Base):

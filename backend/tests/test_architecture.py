@@ -25,6 +25,7 @@ FORBIDDEN: dict[str, tuple[str, ...]] = {
         "app.infrastructure",
         "app.models",
         "app.services",
+        "wallet_sdk.db",
         "app.core",
         "app.schemas",
         "app.tasks",
@@ -32,6 +33,7 @@ FORBIDDEN: dict[str, tuple[str, ...]] = {
         "app.messaging",
     ),
     "application": (
+        "wallet_sdk.db",
         "fastapi",
         "starlette",
         "sqlalchemy",

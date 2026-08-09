@@ -7,8 +7,8 @@ from app.core.config import settings
 from app.core.db_helpers import get_or_404
 from app.domain.currencies import CatalogEntry
 from app.models import Currency
-from app.models.currency_catalog import CurrencyCatalog
-from app.models.exchange_rate import ExchangeRate
+from wallet_sdk.db.models import CurrencyCatalog
+from wallet_sdk.db.models import ExchangeRate
 
 
 class SqlCurrencyRepository:

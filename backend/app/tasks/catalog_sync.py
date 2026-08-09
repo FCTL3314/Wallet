@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models.currency_catalog import CatalogSyncHistory, CurrencyCatalog
+from wallet_sdk.db.models import CatalogSyncHistory, CurrencyCatalog
 from app.tasks._engine import get_engine
 from app.tasks._http import NonRetryableHTTPError, RateLimitError, check_response
 

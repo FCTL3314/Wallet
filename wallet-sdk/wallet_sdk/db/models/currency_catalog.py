@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy import Boolean, CheckConstraint, DateTime, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.database import Base
+from wallet_sdk.db.base import Base
 
 
 class CurrencyCatalog(Base):

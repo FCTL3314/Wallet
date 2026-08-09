@@ -13,7 +13,7 @@ from app.models import (
     StorageLocation,
     Transaction,
 )
-from app.models.transaction import TransactionType
+from wallet_sdk.enums import TransactionType
 
 
 def _period_expression(group_by: GroupBy):

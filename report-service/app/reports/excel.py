@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models import (
+from wallet_sdk.db.models import (
     BalanceSnapshot,
     Currency,
     ExpenseCategory,
