@@ -73,7 +73,7 @@ class AuthService:
 
     async def login(self, email: str, password: str) -> tuple[Any, TokenPair]:
         user = await self._users.by_email(email)
-        if not user or not self._hasher.verify(password, user.password_hash):
+        if user is None or not self._matches_password(user, password):
             raise InvalidCredentials()
         return user, await self._issue(user.id)
 
@@ -141,8 +141,14 @@ class AuthService:
             raise InvalidRefreshToken()
         return token
 
+    def _matches_password(self, user: Any, password: str) -> bool:
+        stored: str | None = user.password_hash
+        if stored is None:
+            return False
+        return self._hasher.verify(password, stored)
+
     def _verify(self, user: Any, password: str) -> None:
-        if not self._hasher.verify(password, user.password_hash):
+        if not self._matches_password(user, password):
             raise InvalidCredentials()
 
     def _enforce_policy(self, password: str) -> None:

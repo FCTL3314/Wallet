@@ -57,6 +57,21 @@ async def test_login_nonexistent_email(client):
     assert resp.status_code == 401
 
 
+async def test_login_rejects_an_oauth_only_account(client, db_session):
+    from app.models.user import User
+
+    db_session.add(User(email="social@wallet.app", password_hash=None, github_id=4242))
+    await db_session.flush()
+
+    resp = await client.post(
+        "/api/auth/login",
+        json={"email": "social@wallet.app", "password": "Test1234"},
+    )
+
+    assert resp.status_code == 401
+    assert resp.json()["code"] == "auth/invalid_credentials"
+
+
 async def test_refresh_success(client, test_user):
     await client.post(
         "/api/auth/login",

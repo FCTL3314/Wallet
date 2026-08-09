@@ -8,7 +8,7 @@ class CurrencyStore(Protocol):
     async def list_for_user(self, user_id: int) -> list[Any]: ...
     async def get(self, user_id: int, currency_id: int) -> Any: ...
     async def catalog_entry(self, catalog_id: int) -> CatalogEntry | None: ...
-    async def create(self, user_id: int, data: dict) -> Any: ...
+    async def create(self, user_id: int, data: dict[str, Any]) -> Any: ...
     async def save(self, currency: Any) -> Any: ...
     async def delete(self, user_id: int, currency_id: int) -> None: ...
     async def search_catalog(self, search: str | None, limit: int) -> list[Any]: ...
@@ -40,7 +40,9 @@ class CurrencyService:
 
         return await self._store.create(user_id, draft.as_dict())
 
-    async def update(self, user_id: int, currency_id: int, changes: dict) -> Any:
+    async def update(
+        self, user_id: int, currency_id: int, changes: dict[str, Any]
+    ) -> Any:
         currency = await self._store.get(user_id, currency_id)
 
         if detaches_from_catalog(currency.catalog_id, changes):
@@ -53,7 +55,9 @@ class CurrencyService:
     async def delete(self, user_id: int, currency_id: int) -> None:
         await self._store.delete(user_id, currency_id)
 
-    async def browse_catalog(self, search: str | None, limit: int) -> list[dict]:
+    async def browse_catalog(
+        self, search: str | None, limit: int
+    ) -> list[dict[str, Any]]:
         entries = await self._store.search_catalog(search, limit)
         priceable = await self._store.codes_with_fresh_rates(
             [entry.code for entry in entries]

@@ -1,8 +1,8 @@
 from datetime import date
-from decimal import Decimal
 from typing import Protocol
 
 from app.domain.balances import AccountInfo, BalanceTimeline
+from app.domain.expenses import BudgetedCategory
 from app.domain.income import IncomeMatrix, IncomeTransaction
 from app.domain.money import RateResult
 from app.domain.periods import GroupBy
@@ -63,15 +63,8 @@ class RateRepository(Protocol):
     ) -> dict[str, RateResult]: ...
 
 
-class ExpenseCategoryRecord(Protocol):
-    id: int
-    name: str
-    budgeted_amount: Decimal
-    tags: list[str]
-
-
 class ExpenseCategoryRepository(Protocol):
-    async def list_for_user(self, user_id: int) -> list[ExpenseCategoryRecord]: ...
+    async def list_for_user(self, user_id: int) -> list[BudgetedCategory]: ...
 
 
 class ActivityRepository(Protocol):

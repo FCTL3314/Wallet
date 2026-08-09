@@ -10,7 +10,14 @@ from app.domain.transactions import (
 )
 
 
-class TransactionStore(Protocol):
+class CurrencyTotalRow(Protocol):
+    currency_id: int
+    currency_code: str
+    total_amount: Any
+    matched_count: int
+
+
+class TransactionStore[FiltersT](Protocol):
     async def account_currency(
         self, user_id: int, account_id: int
     ) -> AccountCurrency | None: ...
@@ -22,10 +29,12 @@ class TransactionStore(Protocol):
     async def get(self, user_id: int, transaction_id: int) -> Any: ...
 
     async def list_for_user(
-        self, user_id: int, filters: Any, sort: SortSpec, limit: int, offset: int
+        self, user_id: int, filters: FiltersT, sort: SortSpec, limit: int, offset: int
     ) -> list[Any]: ...
 
-    async def totals_by_currency(self, user_id: int, filters: Any) -> list[Any]: ...
+    async def totals_by_currency(
+        self, user_id: int, filters: FiltersT
+    ) -> list[CurrencyTotalRow]: ...
 
     async def add(self, transaction: Any) -> Any: ...
 
@@ -34,8 +43,8 @@ class TransactionStore(Protocol):
     async def delete(self, transaction: Any) -> None: ...
 
 
-class TransactionService:
-    def __init__(self, store: TransactionStore, model: type) -> None:
+class TransactionService[FiltersT]:
+    def __init__(self, store: TransactionStore[FiltersT], model: type) -> None:
         self._store = store
         self._model = model
 
@@ -65,7 +74,7 @@ class TransactionService:
             raise NotFound("storage_account")
         ensure_currency_matches(account, currency_id)
 
-    async def create(self, user_id: int, data: dict) -> Any:
+    async def create(self, user_id: int, data: dict[str, Any]) -> Any:
         ensure_recordable(data.get("type"))
         await self._validate_links(
             user_id, data.get("income_source_id"), data.get("expense_category_id")
@@ -75,7 +84,9 @@ class TransactionService:
         )
         return await self._store.add(self._model(**data, user_id=user_id))
 
-    async def update(self, user_id: int, transaction_id: int, changes: dict) -> Any:
+    async def update(
+        self, user_id: int, transaction_id: int, changes: dict[str, Any]
+    ) -> Any:
         ensure_recordable(changes.get("type"))
         transaction = await self._store.get(user_id, transaction_id)
 
@@ -98,7 +109,7 @@ class TransactionService:
     async def list_for_user(
         self,
         user_id: int,
-        filters: Any,
+        filters: FiltersT,
         sort_by: str | None,
         sort_order: str | None,
         limit: int,
@@ -108,7 +119,7 @@ class TransactionService:
             user_id, filters, SortSpec.parse(sort_by, sort_order), limit, offset
         )
 
-    async def summary(self, user_id: int, filters: Any) -> dict:
+    async def summary(self, user_id: int, filters: FiltersT) -> dict[str, Any]:
         rows = await self._store.totals_by_currency(user_id, filters)
         return {
             "count": sum(row.matched_count for row in rows),

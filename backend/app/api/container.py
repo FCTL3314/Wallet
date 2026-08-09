@@ -44,7 +44,12 @@ from app.infrastructure.security import (
     ConfiguredPasswordPolicy,
     JwtTokenFactory,
 )
-from app.models import Transaction
+from app.infrastructure.db.repositories.transactions import TransactionFilters
+from app.models import (
+    BalanceSnapshot,
+    StorageAccount,
+    Transaction,
+)
 
 Db = Annotated[AsyncSession, Depends(get_db)]
 
@@ -93,15 +98,17 @@ def get_expense_template_use_case(db: Db) -> ExpenseTemplateUseCase:
     return ExpenseTemplateUseCase(SqlExpenseCategoryRepository(db))
 
 
-def get_transaction_service(db: Db) -> TransactionService:
+def get_transaction_service(
+    db: Db,
+) -> TransactionService[TransactionFilters]:
     return TransactionService(SqlTransactionRepository(db), Transaction)
 
 
-def get_storage_account_service(db: Db) -> StorageAccountService:
+def get_storage_account_service(db: Db) -> StorageAccountService[StorageAccount]:
     return StorageAccountService(SqlStorageAccountRepository(db))
 
 
-def get_balance_snapshot_service(db: Db) -> BalanceSnapshotService:
+def get_balance_snapshot_service(db: Db) -> BalanceSnapshotService[BalanceSnapshot]:
     return BalanceSnapshotService(SqlBalanceSnapshotRepository(db))
 
 
@@ -143,10 +150,15 @@ DateRange = Annotated[DateRangeUseCase, Depends(get_date_range_use_case)]
 ExpenseTemplate = Annotated[
     ExpenseTemplateUseCase, Depends(get_expense_template_use_case)
 ]
-Transactions = Annotated[TransactionService, Depends(get_transaction_service)]
-StorageAccounts = Annotated[StorageAccountService, Depends(get_storage_account_service)]
+Transactions = Annotated[
+    TransactionService[TransactionFilters],
+    Depends(get_transaction_service),
+]
+StorageAccounts = Annotated[
+    StorageAccountService[StorageAccount], Depends(get_storage_account_service)
+]
 BalanceSnapshots = Annotated[
-    BalanceSnapshotService, Depends(get_balance_snapshot_service)
+    BalanceSnapshotService[BalanceSnapshot], Depends(get_balance_snapshot_service)
 ]
 Currencies = Annotated[CurrencyService, Depends(get_currency_service)]
 Auth = Annotated[AuthService, Depends(get_auth_service)]

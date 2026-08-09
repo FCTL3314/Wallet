@@ -116,7 +116,7 @@ class SummaryUseCase:
 
         rate_coverage = (
             await self._converters.coverage(user_id, converter.target)
-            if converter.converting
+            if converter.target is not None
             else None
         )
 

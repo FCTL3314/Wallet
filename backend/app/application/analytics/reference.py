@@ -2,8 +2,6 @@ from decimal import Decimal
 
 from app.application.ports import ActivityRepository, ExpenseCategoryRepository
 
-TAX_TAG = "tax"
-
 
 class DateRangeUseCase:
     def __init__(self, activity: ActivityRepository) -> None:
@@ -38,7 +36,7 @@ class ExpenseTemplateUseCase:
                 (
                     category.budgeted_amount
                     for category in categories
-                    if TAX_TAG not in category.tags
+                    if not category.is_tax
                 ),
                 Decimal("0"),
             ),
