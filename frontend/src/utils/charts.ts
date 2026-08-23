@@ -8,9 +8,29 @@ export interface TooltipBreakdownRow {
   prefix?: string
 }
 
+export interface ForecastChartInput {
+  labels: string[]
+  actual: (number | null)[]
+  projected: (number | null)[]
+  bandFloor: (number | null)[]
+  bandHeight: (number | null)[]
+  boundary: string | null
+}
+
+const BAND_SERIES_ID = 'forecast-band'
+
+interface TooltipParam {
+  dataIndex: number
+  axisValue: string
+  marker: string
+  seriesName: string
+  seriesId?: string
+  value: number | null
+}
+
 export function buildLineChartOption(
   periods: string[],
-  values: number[],
+  values: (number | null)[],
   label: string,
   color: string,
   areaColor: string,
@@ -18,6 +38,7 @@ export function buildLineChartOption(
   onHover: (dataIndex: number | null) => void,
   isDark = false,
   breakdownByIndex?: (TooltipBreakdownRow[] | null)[],
+  extraSeries: unknown[] = [],
 ) {
   const textMuted = isDark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.45)'
   const lineColor = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)'
@@ -36,10 +57,12 @@ export function buildLineChartOption(
       borderColor: tooltipBorder,
       textStyle: { color: tooltipText },
       axisPointer: { type: 'cross', crossStyle: { color: crossColor } },
-      formatter: (params: Array<{ dataIndex: number; axisValue: string; marker: string; seriesName: string; value: number }>) => {
-        const idx = params[0]?.dataIndex ?? null
+      formatter: (params: TooltipParam[]) => {
+        const p = params.find(
+          (entry) => !String(entry.seriesId ?? '').startsWith(BAND_SERIES_ID) && entry.value != null,
+        )
+        const idx = p?.dataIndex ?? null
         onHover(idx)
-        const p = params[0]
         if (!p) return ''
         const val = fmt(Number(p.value))
         let html = `<span style="font-size:11px;color:${textMuted}">${p.axisValue}</span><br/>${p.marker}${p.seriesName}: <b>${val}</b>`
@@ -86,8 +109,67 @@ export function buildLineChartOption(
         symbolSize: 5,
         emphasis: { focus: 'series' },
       },
+      ...extraSeries,
     ],
   }
+}
+
+export function buildForecastSeries(
+  input: ForecastChartInput,
+  label: string,
+  color: string,
+  bandColor: string,
+  isDark = false,
+) {
+  const hidden = {
+    type: 'line',
+    stack: BAND_SERIES_ID,
+    stackStrategy: 'all',
+    symbol: 'none',
+    silent: true,
+    lineStyle: { opacity: 0 },
+    tooltip: { show: false },
+    z: 1,
+  }
+  return [
+    {
+      ...hidden,
+      id: `${BAND_SERIES_ID}-floor`,
+      name: `${label} lower bound`,
+      data: input.bandFloor,
+      areaStyle: { opacity: 0 },
+    },
+    {
+      ...hidden,
+      id: `${BAND_SERIES_ID}-range`,
+      name: `${label} range`,
+      data: input.bandHeight,
+      areaStyle: { color: bandColor, opacity: 1 },
+    },
+    {
+      id: 'forecast-line',
+      name: `${label} · forecast`,
+      type: 'line',
+      smooth: 0.4,
+      data: input.projected,
+      lineStyle: { color, width: 2, type: 'dashed' },
+      itemStyle: { color },
+      symbol: 'circle',
+      symbolSize: 5,
+      z: 3,
+      markLine: {
+        silent: true,
+        symbol: 'none',
+        label: { show: false },
+        lineStyle: {
+          color: isDark ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.18)',
+          type: 'dashed',
+          width: 1,
+        },
+        data: input.boundary === null ? [] : [{ xAxis: input.boundary }],
+      },
+    },
+  ]
 }
 
 export function buildDonutChartOption(

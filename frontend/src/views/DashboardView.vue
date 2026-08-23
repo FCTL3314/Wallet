@@ -5,6 +5,7 @@ import {useThemeStore} from '../stores/theme'
 import {
   analyticsApi,
   type BalanceBreakdownItem,
+  type Forecast,
   type GroupBy,
   type IncomeBySourceEntry,
   type RateCoverage,
@@ -12,13 +13,20 @@ import {
 } from '../api/analytics'
 import {useReferencesStore} from '../stores/references'
 import {storeToRefs} from 'pinia'
-import {fmtAmount, fmtMoney, fmtPeriod, fmtSignedMoney} from '../utils/format'
-import {buildDonutChartOption, buildLineChartOption, DONUT_COLORS} from '../utils/charts'
+import {fmtAmount, fmtMoney, fmtPeriod, fmtSignedMoney, localDateStr} from '../utils/format'
+import {buildDonutChartOption, buildForecastSeries, buildLineChartOption, DONUT_COLORS} from '../utils/charts'
 import {useDateRange} from '../composables/useDateRange'
 import {useNarrowViewport} from '../composables/useNarrowViewport'
 import {useConversionTarget} from '../composables/useConversionTarget'
 import {heroDigits, heroGrowth, heroTotal} from '../features/analytics/model/hero'
 import {ratesAsOf, unpricedCurrencies} from '../features/analytics/model/rateCoverage'
+import {
+  buildForecastChartInput,
+  clampHorizon,
+  forecastPoints,
+  horizonLabel,
+  horizonsFor,
+} from '../features/analytics/model/forecast'
 import {
   balanceSeries,
   chartablePeriods,
@@ -69,6 +77,10 @@ const HINT_UNMEASURED =
 const HINT_OPENING =
     'Opening balance of an account tracked for the first time in this period. It is money you already had, so it is not counted as profit.'
 
+const HINT_FORECAST =
+    'Projected from the periods above, not recorded. Income and profit are extrapolated with a damped trend, expense stays income minus profit, and the balance is carried forward by the projected profit.'
+const FORECAST_STORAGE_KEY = 'wallet.forecast-horizon'
+
 const NARROW_X_LABEL_LIMIT = 5
 const TREND_HEIGHT = '260px'
 const TREND_HEIGHT_NARROW = '220px'
@@ -83,6 +95,13 @@ const periods = ref<SummaryEntry[]>([])
 const stats = ref<SummaryStats | null>(null)
 const rateCoverage = ref<RateCoverage | null>(null)
 const sourceData = ref<IncomeBySourceEntry[]>([])
+const forecast = ref<Forecast | null>(null)
+const forecastHorizon = ref(clampHorizon(Number(localStorage.getItem(FORECAST_STORAGE_KEY)) || 0, 'month'))
+
+const forecastAvailable = computed(() => {
+  const today = localDateStr()
+  return dateFrom.value <= today && today <= dateTo.value
+})
 const donutTotals = ref<Record<string, number>>({})
 const donutTotal = ref(0)
 const loading = ref(false)
@@ -116,6 +135,7 @@ async function load() {
       group_by: groupBy.value,
       currency_id: isAllMode.value ? undefined : (selectedCurrencyId.value as number),
       convert_to: isAllMode.value && convertToCurrency.value ? convertToCurrency.value : undefined,
+      forecast: forecastAvailable.value ? forecastHorizon.value : undefined,
     }
     const [summaryRes, sourceRes] = await Promise.all([
       analyticsApi.summary(params),
@@ -124,6 +144,7 @@ async function load() {
     periods.value = summaryRes.data.periods
     stats.value = summaryRes.data.stats
     rateCoverage.value = summaryRes.data.rate_coverage ?? null
+    forecast.value = summaryRes.data.forecast ?? null
     sourceData.value = sourceRes.data.periods
     donutTotals.value = sourceRes.data.totals
     donutTotal.value = sourceRes.data.total
@@ -143,7 +164,15 @@ onMounted(() => {
   initRange()
 })
 
-watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], load)
+watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency, forecastHorizon], load)
+
+watch(groupBy, (grouping) => {
+  forecastHorizon.value = clampHorizon(forecastHorizon.value, grouping)
+})
+
+watch(forecastHorizon, (horizon) => {
+  localStorage.setItem(FORECAST_STORAGE_KEY, String(horizon))
+})
 
 const lastEntry = computed(() => periods.value[periods.value.length - 1] ?? null)
 const chartEntries = computed(() => chartablePeriods(periods.value))
@@ -255,40 +284,75 @@ function highlightPeriod(idx: number | null) {
   hoveredPeriod.value = idx !== null ? (chartEntries.value[idx]?.period ?? null) : null
 }
 
+const forecastEntries = computed(() => forecast.value?.periods ?? [])
+
+const forecastLabels = computed(() =>
+    forecastEntries.value.map((entry) => fmtPeriod(entry.period, groupBy.value)),
+)
+
+const actualSeries = computed(() => {
+  const key = selectedTrend.value
+  if (key === 'balance') {
+    return balanceSeries(chartEntries.value, displayCurrencyCode.value, isAllMode.value)
+  }
+  return trendSeries(chartEntries.value, key)
+})
+
+const chartInput = computed(() =>
+    buildForecastChartInput(
+        trendLabels.value,
+        actualSeries.value,
+        forecastLabels.value,
+        forecastPoints(forecastEntries.value, selectedTrend.value),
+    ),
+)
+
+const forecastSeries = computed(() => {
+  if (!forecastEntries.value.length) return []
+  const style = trendOption(selectedTrend.value)
+  return buildForecastSeries(
+      chartInput.value,
+      style.label,
+      style.forecastColor,
+      style.forecastBand,
+      isDark.value,
+  )
+})
+
+const forecastNote = computed(() => {
+  if (!forecastHorizon.value || !forecastAvailable.value) return ''
+  const data = forecast.value
+  if (!data) {
+    return 'Not enough history to project — three completed periods with a balance snapshot are the minimum.'
+  }
+  const method = data.method === 'trend'
+      ? 'a damped trend'
+      : 'a flat level, since there is not yet enough history for a trend'
+  return `Dashed: projected with ${method} from ${data.history_points.profit} measured periods. The shaded band is the likely range.`
+})
+
 const baseLineOption = computed(() => {
   const key = selectedTrend.value
   const style = trendOption(key)
 
-  if (key === 'balance') {
-    return buildLineChartOption(
-        trendLabels.value,
-        balanceSeries(chartEntries.value, displayCurrencyCode.value, isAllMode.value),
-        'Balance',
-        style.borderColor,
-        style.backgroundColor,
-        displayCurrencyCode.value,
-        () => {},
-        isDark.value,
-    )
-  }
-
   return buildLineChartOption(
-      trendLabels.value,
-      trendSeries(chartEntries.value, key),
+      chartInput.value.labels,
+      chartInput.value.actual,
       style.label,
       style.borderColor,
       style.backgroundColor,
       displayCurrencyCode.value,
-      highlightPeriod,
+      key === 'balance' ? () => {} : highlightPeriod,
       isDark.value,
-      breakdownRows.value,
+      key === 'balance' ? undefined : breakdownRows.value,
+      forecastSeries.value,
   )
 })
 
 const trendChartHeight = computed(() => (isNarrow.value ? TREND_HEIGHT_NARROW : TREND_HEIGHT))
 
 const xLabelInterval = computed(() => {
-  const count = chartEntries.value.length
+  const count = chartInput.value.labels.length
   if (count <= NARROW_X_LABEL_LIMIT) return 0
   return Math.ceil(count / NARROW_X_LABEL_LIMIT) - 1
 })
@@ -545,17 +609,35 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
             <span v-if="isConverted" class="muted">· ≈{{ convertToCurrency }}</span>
           </div>
         </div>
-        <div class="segmented">
-          <button
-              v-for="t in TREND_OPTIONS"
-              :key="t.key"
-              :class="{ on: selectedTrend === t.key }"
-              @click="selectedTrend = t.key"
-          >{{ t.label }}
-          </button>
+        <div class="trend-controls">
+          <div class="segmented">
+            <button
+                v-for="t in TREND_OPTIONS"
+                :key="t.key"
+                :class="{ on: selectedTrend === t.key }"
+                @click="selectedTrend = t.key"
+            >{{ t.label }}
+            </button>
+          </div>
+          <span v-if="forecastAvailable" class="label">Forecast</span>
+          <div v-if="forecastAvailable" class="segmented segmented--mini" role="group" aria-label="Forecast horizon">
+            <button
+                :class="{ on: forecastHorizon === 0 }"
+                @click="forecastHorizon = 0"
+            >Off
+            </button>
+            <button
+                v-for="horizon in horizonsFor(groupBy)"
+                :key="horizon"
+                :class="{ on: forecastHorizon === horizon }"
+                @click="forecastHorizon = horizon"
+            >{{ horizonLabel(horizon, groupBy) }}
+            </button>
+          </div>
         </div>
       </div>
       <v-chart :option="lineOption" :style="{ height: trendChartHeight }" autoresize @globalout="hoveredPeriod = null"/>
+      <p v-if="forecastNote" class="forecast-note muted">{{ forecastNote }}</p>
     </BaseCard>
 
     <BaseCard v-if="Object.keys(donutTotals).length"
@@ -674,6 +756,22 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
           </td>
         </tr>
         </template>
+        <tr
+            v-for="(row, index) in forecastEntries"
+            :key="`forecast-${row.period}`"
+            class="row-forecast"
+        >
+          <td>
+            {{ fmtPeriod(row.period, groupBy) }}
+            <span v-if="index === 0" class="badge-forecast" :title="HINT_FORECAST">Forecast</span>
+          </td>
+          <td class="col-num">{{ fmtMoney(row.balance.value, displayCurrencyCode) }}</td>
+          <td class="col-num">{{ fmtMoney(row.income.value, displayCurrencyCode) }}</td>
+          <td class="col-num">{{ fmtMoney(row.profit.value, displayCurrencyCode) }}</td>
+          <td class="col-num">{{ fmtMoney(row.derived_expense.value, displayCurrencyCode) }}</td>
+          <td class="col-num muted">—</td>
+          <td class="col-num muted">—</td>
+        </tr>
       </template>
     </BaseDataTable>
 
@@ -1010,6 +1108,41 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
   padding: 18px 22px 8px;
 }
 
+.trend-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.forecast-note {
+  margin: 10px 2px 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.row-forecast > td {
+  color: var(--ink-3);
+  background: var(--surface-2);
+  font-style: italic;
+}
+.row-forecast:first-of-type > td {
+  border-top: 1px dashed var(--hairline);
+}
+.badge-forecast {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 500;
+  font-style: normal;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  background: var(--surface-1);
+  border: 1px dashed var(--hairline);
+  border-radius: var(--r-pill);
+  vertical-align: middle;
+  cursor: help;
+}
 .trend-head {
   display: flex;
   align-items: flex-end;

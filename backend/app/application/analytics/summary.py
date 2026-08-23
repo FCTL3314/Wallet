@@ -4,6 +4,12 @@ from decimal import Decimal
 from app.application.analytics.converter import ConverterFactory
 from app.application.ports import BalanceRepository, IncomeRepository
 from app.domain.balances import totals_by_currency
+from app.domain.forecast import (
+    ForecastMetrics,
+    ForecastPoint,
+    build_forecast,
+    forecast_history,
+)
 from app.domain.metrics import (
     GrowthStat,
     MetricAccumulator,
@@ -13,7 +19,12 @@ from app.domain.metrics import (
     pct_change,
 )
 from app.domain.money import MoneyConverter
-from app.domain.periods import GroupBy, generate_periods
+from app.domain.periods import (
+    GroupBy,
+    Period,
+    extend_periods,
+    generate_periods,
+)
 
 
 def _growth_dict(stat: GrowthStat | None) -> dict | None:
@@ -69,10 +80,17 @@ class SummaryUseCase:
         group_by: GroupBy,
         currency_id: int | None = None,
         convert_to: str | None = None,
+        horizon: int = 0,
+        today: date | None = None,
     ) -> dict:
         periods = generate_periods(date_from, date_to, group_by)
         if not periods:
-            return {"periods": [], "stats": None, "rate_coverage": None}
+            return {
+                "periods": [],
+                "stats": None,
+                "rate_coverage": None,
+                "forecast": None,
+            }
 
         range_start, range_end = periods[0].start, periods[-1].end
         period_ends = [p.end for p in periods]
@@ -94,6 +112,7 @@ class SummaryUseCase:
 
         accumulator = MetricAccumulator()
         rows: list[dict] = []
+        history: list[PeriodMetrics] = []
         last_balances: dict[str, Decimal] = {}
 
         for period in periods:
@@ -110,6 +129,7 @@ class SummaryUseCase:
             )
             accumulator.add(metrics)
             rows.append(_row(metrics, accumulator, converter.converting))
+            history.append(metrics)
 
             prev_accounts = cur_accounts
             last_balances = metrics.balances
@@ -126,7 +146,61 @@ class SummaryUseCase:
                 accumulator, initial_balances, last_balances, converter, range_end
             ),
             "rate_coverage": rate_coverage,
+            "forecast": _build_forecast(
+                history=history,
+                anchor=converter.collapse(last_balances, range_end),
+                group_by=group_by,
+                horizon=horizon,
+                today=today or date.today(),
+                currency=converter.target,
+            ),
         }
+
+
+def _point_dict(point: ForecastPoint) -> dict:
+    return {"value": point.value, "low": point.low, "high": point.high}
+
+
+def _forecast_row(period: Period, metrics: ForecastMetrics) -> dict:
+    return {
+        "period": period.label,
+        "income": _point_dict(metrics.income),
+        "profit": _point_dict(metrics.profit),
+        "derived_expense": _point_dict(metrics.derived_expense),
+        "balance": _point_dict(metrics.balance),
+    }
+
+
+def _build_forecast(
+    history: list[PeriodMetrics],
+    anchor: Decimal,
+    group_by: GroupBy,
+    horizon: int,
+    today: date,
+    currency: str | None,
+) -> dict | None:
+    if horizon <= 0 or not history:
+        return None
+
+    income, profit = forecast_history(history, today)
+
+    forecast = build_forecast(income, profit, anchor, len(history) - 1, horizon)
+    if forecast is None:
+        return None
+
+    ahead = extend_periods(history[-1].period, horizon, group_by)
+    return {
+        "periods": [
+            _forecast_row(period, metrics)
+            for period, metrics in zip(ahead, forecast.metrics)
+        ],
+        "method": forecast.method,
+        "history_points": {
+            "income": forecast.income_points,
+            "profit": forecast.profit_points,
+        },
+        "currency": currency,
+    }
 
 
 def _build_stats(

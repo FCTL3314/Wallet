@@ -69,10 +69,37 @@ class RateCoverageResponse(BaseModel):
     conversion_available: bool
 
 
+class ForecastPointResponse(BaseModel):
+    value: Money
+    low: Money
+    high: Money
+
+
+class ForecastEntryResponse(BaseModel):
+    period: str
+    income: ForecastPointResponse
+    profit: ForecastPointResponse
+    derived_expense: ForecastPointResponse
+    balance: ForecastPointResponse
+
+
+class ForecastHistoryPointsResponse(BaseModel):
+    income: int
+    profit: int
+
+
+class ForecastResponse(BaseModel):
+    periods: list[ForecastEntryResponse]
+    method: str
+    history_points: ForecastHistoryPointsResponse
+    currency: str | None
+
+
 class SummaryResponse(BaseModel):
     periods: list[SummaryEntryResponse]
     stats: SummaryStatsResponse | None
     rate_coverage: RateCoverageResponse | None
+    forecast: ForecastResponse | None = None
 
 
 class BoundaryBalanceResponse(BaseModel):

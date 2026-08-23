@@ -1,6 +1,6 @@
 from datetime import date
 
-from app.domain.periods import GroupBy, Period, generate_periods
+from app.domain.periods import GroupBy, Period, extend_periods, generate_periods
 
 
 def test_month_periods_cover_whole_calendar_months() -> None:
@@ -83,3 +83,41 @@ def test_contains_is_inclusive_of_both_ends() -> None:
     assert period.contains(date(2026, 7, 31))
     assert not period.contains(date(2026, 6, 30))
     assert not period.contains(date(2026, 8, 1))
+
+
+def test_extending_moves_past_the_anchor_period() -> None:
+    august = Period(date(2026, 8, 1), date(2026, 8, 31))
+
+    ahead = extend_periods(august, 3, GroupBy.month)
+
+    assert [p.label for p in ahead] == ["2026-09-01", "2026-10-01", "2026-11-01"]
+
+
+def test_extending_crosses_the_year_boundary() -> None:
+    december = Period(date(2026, 12, 1), date(2026, 12, 31))
+
+    ahead = extend_periods(december, 2, GroupBy.month)
+
+    assert [p.label for p in ahead] == ["2027-01-01", "2027-02-01"]
+
+
+def test_extending_follows_the_grouping_calendar() -> None:
+    q4 = Period(date(2026, 10, 1), date(2026, 12, 31))
+
+    ahead = extend_periods(q4, 2, GroupBy.quarter)
+
+    assert [p.label for p in ahead] == ["2027-01-01", "2027-04-01"]
+
+
+def test_extending_normalises_an_anchor_that_is_not_a_whole_period() -> None:
+    partial = Period(date(2026, 8, 1), date(2026, 8, 12))
+
+    ahead = extend_periods(partial, 1, GroupBy.month)
+
+    assert [p.label for p in ahead] == ["2026-09-01"]
+
+
+def test_extending_by_nothing_yields_nothing() -> None:
+    august = Period(date(2026, 8, 1), date(2026, 8, 31))
+
+    assert extend_periods(august, 0, GroupBy.month) == []

@@ -1,3 +1,4 @@
+from calendar import monthrange
 from datetime import date
 from decimal import Decimal
 
@@ -977,3 +978,148 @@ async def test_income_by_source_total_matches_the_summary_income(
         == float(summary.json()["stats"]["total_income"])
         == 1500.0
     )
+
+
+async def _seed_history(db_session, user, ref_data, months: int):
+    for index in range(months):
+        month = index + 1
+        db_session.add(
+            Transaction(
+                user_id=user.id,
+                type=TransactionType.income,
+                date=date(2025, month, 15),
+                amount=Decimal("1000.00") + index * Decimal("100.00"),
+                currency_id=ref_data["currency"].id,
+                storage_account_id=ref_data["account"].id,
+                income_source_id=ref_data["income_source"].id,
+            )
+        )
+        db_session.add(
+            BalanceSnapshot(
+                user_id=user.id,
+                storage_account_id=ref_data["account"].id,
+                date=date(2025, month, monthrange(2025, month)[1]),
+                amount=Decimal("10000.00") + index * Decimal("500.00"),
+            )
+        )
+    await db_session.flush()
+
+
+async def _summary(auth_client, **overrides):
+    params = {
+        "date_from": "2025-01-01",
+        "date_to": "2025-06-30",
+        "group_by": "month",
+    }
+    params.update(overrides)
+    resp = await auth_client.get("/api/analytics/summary", params=params)
+    assert resp.status_code == 200
+    return resp.json()
+
+
+async def test_summary_omits_the_forecast_unless_it_is_asked_for(
+    auth_client, test_user, ref_data, db_session
+):
+    await _seed_history(db_session, test_user, ref_data, months=6)
+
+    assert (await _summary(auth_client))["forecast"] is None
+
+
+async def test_the_forecast_continues_the_calendar_after_the_last_period(
+    auth_client, test_user, ref_data, db_session
+):
+    await _seed_history(db_session, test_user, ref_data, months=6)
+
+    forecast = (await _summary(auth_client, forecast=3))["forecast"]
+
+    assert [row["period"] for row in forecast["periods"]] == [
+        "2025-07-01",
+        "2025-08-01",
+        "2025-09-01",
+    ]
+
+
+async def test_the_forecast_reports_the_history_it_learned_from(
+    auth_client, test_user, ref_data, db_session
+):
+    await _seed_history(db_session, test_user, ref_data, months=6)
+
+    forecast = (await _summary(auth_client, forecast=3))["forecast"]
+
+    assert forecast["history_points"]["profit"] == 5
+    assert forecast["currency"] == "USD"
+
+
+async def test_the_forecast_keeps_expense_as_income_minus_profit(
+    auth_client, test_user, ref_data, db_session
+):
+    await _seed_history(db_session, test_user, ref_data, months=6)
+
+    forecast = (await _summary(auth_client, forecast=6))["forecast"]
+
+    for row in forecast["periods"]:
+        expected = max(0.0, row["income"]["value"] - row["profit"]["value"])
+        assert abs(row["derived_expense"]["value"] - expected) < 0.02
+
+
+async def test_the_forecast_carries_the_balance_forward_by_the_projected_profit(
+    auth_client, test_user, ref_data, db_session
+):
+    await _seed_history(db_session, test_user, ref_data, months=6)
+
+    data = await _summary(auth_client, forecast=6)
+    rows = data["forecast"]["periods"]
+    anchor = data["periods"][-1]["balances"]["USD"]
+
+    running = anchor
+    for row in rows:
+        running += row["profit"]["value"]
+        assert abs(row["balance"]["value"] - running) < 0.02
+
+
+async def test_the_forecast_band_widens_with_the_horizon(
+    auth_client, test_user, ref_data, db_session
+):
+    await _seed_history(db_session, test_user, ref_data, months=6)
+
+    rows = (await _summary(auth_client, forecast=6))["forecast"]["periods"]
+    widths = [row["balance"]["high"] - row["balance"]["low"] for row in rows]
+
+    assert widths == sorted(widths)
+
+
+async def test_the_forecast_brackets_its_own_projection(
+    auth_client, test_user, ref_data, db_session
+):
+    await _seed_history(db_session, test_user, ref_data, months=6)
+
+    rows = (await _summary(auth_client, forecast=6))["forecast"]["periods"]
+
+    for row in rows:
+        for metric in ("income", "profit", "derived_expense", "balance"):
+            point = row[metric]
+            assert point["low"] <= point["value"] <= point["high"]
+
+
+async def test_too_little_history_yields_no_forecast(
+    auth_client, test_user, ref_data, db_session
+):
+    await _seed_history(db_session, test_user, ref_data, months=2)
+
+    data = await _summary(auth_client, date_to="2025-02-28", forecast=6)
+
+    assert data["forecast"] is None
+
+
+async def test_an_out_of_range_horizon_is_rejected(auth_client, test_user, ref_data):
+    resp = await auth_client.get(
+        "/api/analytics/summary",
+        params={
+            "date_from": "2025-01-01",
+            "date_to": "2025-06-30",
+            "group_by": "month",
+            "forecast": 99,
+        },
+    )
+
+    assert resp.status_code == 422

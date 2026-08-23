@@ -36,6 +36,7 @@ DateTo = Annotated[date, Query(...)]
 Grouping = Annotated[GroupBy, Query()]
 CurrencyId = Annotated[int | None, Query()]
 ConvertTo = Annotated[str | None, Query()]
+Horizon = Annotated[int, Query(ge=0, le=24)]
 
 
 @router.get("/summary", response_model=SummaryResponse)
@@ -48,12 +49,13 @@ async def summary(
     group_by: Grouping = GroupBy.month,
     currency_id: CurrencyId = None,
     convert_to: ConvertTo = None,
+    forecast: Horizon = 0,
 ):
     target = await converters.resolve_target(
         user.id, user.base_currency_code, convert_to, currency_id
     )
     return await use_case.execute(
-        user.id, date_from, date_to, group_by, currency_id, target
+        user.id, date_from, date_to, group_by, currency_id, target, forecast
     )
 
 

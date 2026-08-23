@@ -65,10 +65,32 @@ export interface RateCoverage {
   conversion_available: boolean
 }
 
+export interface ForecastPoint {
+  value: number
+  low: number
+  high: number
+}
+
+export interface ForecastEntry {
+  period: string
+  income: ForecastPoint
+  profit: ForecastPoint
+  derived_expense: ForecastPoint
+  balance: ForecastPoint
+}
+
+export interface Forecast {
+  periods: ForecastEntry[]
+  method: 'trend' | 'level'
+  history_points: { income: number; profit: number }
+  currency: string | null
+}
+
 export interface SummaryResponse {
   periods: SummaryEntry[]
   stats: SummaryStats | null
   rate_coverage: RateCoverage | null
+  forecast: Forecast | null
 }
 
 export interface IncomeBySourceEntry {
@@ -174,6 +196,7 @@ export interface AnalyticsParams {
   group_by?: GroupBy
   currency_id?: number
   convert_to?: string
+  forecast?: number
 }
 
 export interface BalanceBreakdownItem {

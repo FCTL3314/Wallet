@@ -68,3 +68,16 @@ def generate_periods(date_from: date, date_to: date, group_by: GroupBy) -> list[
             cur = date(cur.year + 1, 1, 1)
 
     return periods
+
+
+def _period_containing(day: date, group_by: GroupBy) -> Period:
+    return generate_periods(day, day, group_by)[0]
+
+
+def extend_periods(last: Period, count: int, group_by: GroupBy) -> list[Period]:
+    periods: list[Period] = []
+    cursor = _period_containing(last.start, group_by)
+    for _ in range(max(0, count)):
+        cursor = _period_containing(cursor.end + timedelta(days=1), group_by)
+        periods.append(cursor)
+    return periods
