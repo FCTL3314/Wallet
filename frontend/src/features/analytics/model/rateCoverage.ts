@@ -1,4 +1,5 @@
 import type { RateCoverage } from '../../../api/analytics'
+import { localDateStr } from '../../../utils/format'
 
 export function ratesAsOf(coverage: RateCoverage | null): string | null {
   if (!coverage) return null
@@ -23,4 +24,14 @@ export function unpricedCurrencies(
   return Object.entries(coverage.currencies)
     .filter(([, entry]) => entry.status === 'missing' || entry.status === 'stale')
     .map(([code]) => code)
+}
+
+export function rateAgeDays(asOf: string | null, today: string = localDateStr()): number | null {
+  if (!asOf) return null
+
+  const quoted = Date.parse(`${asOf}T00:00:00`)
+  const current = Date.parse(`${today}T00:00:00`)
+  if (Number.isNaN(quoted) || Number.isNaN(current)) return null
+
+  return Math.max(0, Math.round((current - quoted) / 86400000))
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RateCoverage, RateCoverageEntry } from '../../../api/analytics'
-import { ratesAsOf, unpricedCurrencies } from './rateCoverage'
+import { rateAgeDays, ratesAsOf, unpricedCurrencies } from './rateCoverage'
 
 function rate(overrides: Partial<RateCoverageEntry> = {}): RateCoverageEntry {
   return {
@@ -91,5 +91,31 @@ describe('unpricedCurrencies', () => {
     )
 
     expect(result).toEqual(['BTC'])
+  })
+})
+
+describe('rateAgeDays', () => {
+  it('counts whole calendar days, not elapsed hours', () => {
+    expect(rateAgeDays('2026-08-22', '2026-08-23')).toBe(1)
+  })
+
+  it('calls a quote from today fresh', () => {
+    expect(rateAgeDays('2026-08-23', '2026-08-23')).toBe(0)
+  })
+
+  it('treats a quote dated ahead of the viewer as fresh', () => {
+    expect(rateAgeDays('2026-08-24', '2026-08-23')).toBe(0)
+  })
+
+  it('counts across a month boundary', () => {
+    expect(rateAgeDays('2026-07-30', '2026-08-02')).toBe(3)
+  })
+
+  it('has no age without a date', () => {
+    expect(rateAgeDays(null)).toBeNull()
+  })
+
+  it('has no age for an unparsable date', () => {
+    expect(rateAgeDays('not-a-date', '2026-08-23')).toBeNull()
   })
 })

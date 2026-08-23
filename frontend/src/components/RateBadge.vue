@@ -1,17 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { PhCheck, PhInfo } from '@phosphor-icons/vue'
+import { rateAgeDays } from '../features/analytics/model/rateCoverage'
 
 const props = defineProps<{
   asOf: string | null
 }>()
 
-const days = computed(() => {
-  if (!props.asOf) return null
-  const a = new Date(props.asOf)
-  const t = new Date()
-  return Math.round((t.getTime() - a.getTime()) / 86400000)
-})
+const days = computed(() => rateAgeDays(props.asOf))
 
 const stale = computed(() => days.value !== null && days.value >= 2)
 </script>
