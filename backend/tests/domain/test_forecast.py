@@ -183,17 +183,22 @@ def test_too_little_history_yields_no_forecast() -> None:
     assert build_forecast(two_points, two_points, Decimal("0"), 1, 3) is None
 
 
-def test_a_gap_in_the_measured_periods_does_not_compress_the_trend() -> None:
-    dense = observations(["100", "200", "300", "400", "500", "600"])
-    sparse = [(0, Decimal("100")), (2, Decimal("300")), (4, Decimal("500"))]
+def test_a_gap_between_measured_periods_is_not_compressed_into_a_steeper_trend() -> (
+    None
+):
+    rise = ["100", "200", "300", "400", "500"]
+    every_other = [(x, Decimal(v)) for x, v in zip(range(0, 9, 2), rise)]
+    consecutive = observations(rise)
 
-    with_gap = build_forecast(dense, sparse, Decimal("0"), origin=5, horizon=1)
-    contiguous = build_forecast(
-        dense, observations(["100", "300", "500"]), Decimal("0"), origin=5, horizon=1
+    spread_out = build_forecast(
+        observations(["100"] * 9), every_other, Decimal("0"), origin=8, horizon=1
+    )
+    packed = build_forecast(
+        observations(["100"] * 5), consecutive, Decimal("0"), origin=4, horizon=1
     )
 
-    assert with_gap is not None and contiguous is not None
-    assert with_gap.metrics[0].profit.value != contiguous.metrics[0].profit.value
+    assert spread_out is not None and packed is not None
+    assert spread_out.metrics[0].profit.value < packed.metrics[0].profit.value
 
 
 def test_a_zero_horizon_yields_no_forecast() -> None:
@@ -298,3 +303,37 @@ def test_a_gap_since_the_last_record_widens_the_band() -> None:
     near = adjacent.metrics[0].income
     far = after_gap.metrics[0].income
     assert (far.high - far.low) > (near.high - near.low)
+
+
+def test_a_series_that_levels_off_is_not_projected_off_its_recent_level() -> None:
+    climb_then_plateau = observations(
+        ["1200", "1800", "2400", "2900", "3395", "3834", "3894"]
+    )
+    latest = Decimal("3894")
+
+    forecast = build_forecast(
+        climb_then_plateau, climb_then_plateau, Decimal("0"), origin=7, horizon=2
+    )
+
+    assert forecast is not None
+    next_period = forecast.metrics[-1].income.value
+    assert latest < next_period < latest * Decimal("1.15")
+
+
+def test_a_decelerating_series_does_not_accelerate_in_the_forecast() -> None:
+    decelerating = observations(
+        ["1000", "2000", "2800", "3300", "3600", "3750", "3800"]
+    )
+
+    forecast = build_forecast(
+        decelerating, decelerating, Decimal("0"), origin=6, horizon=3
+    )
+
+    assert forecast is not None
+    steps = [m.income.value for m in forecast.metrics]
+    increments = [steps[0] - Decimal("3800")] + [
+        steps[i] - steps[i - 1] for i in range(1, len(steps))
+    ]
+    average_step = (Decimal("3800") - Decimal("1000")) / 6
+    assert increments == sorted(increments, reverse=True)
+    assert increments[0] < average_step

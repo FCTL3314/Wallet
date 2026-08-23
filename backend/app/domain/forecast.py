@@ -6,8 +6,8 @@ from app.domain.metrics import PeriodMetrics
 
 MIN_POINTS = 3
 MIN_POINTS_FOR_TREND = 5
-RECENCY_DECAY = Decimal("0.85")
-TREND_DAMPING = Decimal("0.85")
+TREND_DAMPING = Decimal("0.8")
+SMOOTHING_GRID = [Decimal(step) / 10 for step in range(1, 10)]
 INTERVAL_Z = Decimal("1.28")
 HORIZON_SPREAD = Decimal("0.25")
 CENTS = Decimal("0.01")
@@ -45,57 +45,63 @@ class Forecast:
 @dataclass(frozen=True)
 class _Fit:
     level: Decimal
-    slope: Decimal
+    trend: Decimal
     sigma: Decimal
     anchor: int
 
-    def _distance(self, target: int) -> int:
-        return max(1, target - self.anchor)
-
     def at(self, target: int) -> Decimal:
-        steps = self._distance(target)
+        steps = max(0, target - self.anchor)
         damped = sum((TREND_DAMPING**i for i in range(1, steps + 1)), ZERO)
-        return self.level + self.slope * damped
+        return self.level + self.trend * damped
 
     def spread(self, target: int) -> Decimal:
-        steps = self._distance(target)
+        steps = max(1, target - self.anchor)
         return self.sigma * (Decimal("1") + (steps - 1) * HORIZON_SPREAD).sqrt()
 
 
+def _smooth(
+    observations: list[Observation], alpha: Decimal, beta: Decimal, seed: Decimal
+) -> tuple[Decimal, Decimal, list[Decimal]]:
+    observed = dict(observations)
+    first, last = observations[0][0], observations[-1][0]
+    level, trend = observations[0][1], seed
+    errors: list[Decimal] = []
+
+    for position in range(first + 1, last + 1):
+        projected = level + TREND_DAMPING * trend
+        value = observed.get(position)
+        if value is None:
+            level, trend = projected, TREND_DAMPING * trend
+            continue
+        errors.append(value - projected)
+        previous = level
+        level = alpha * value + (1 - alpha) * projected
+        trend = beta * (level - previous) + (1 - beta) * TREND_DAMPING * trend
+
+    return level, trend, errors
+
+
+def _squared_error(errors: list[Decimal]) -> Decimal:
+    return sum((error * error for error in errors), ZERO)
+
+
 def _fit(observations: list[Observation], with_trend: bool) -> _Fit:
-    anchor = max(x for x, _ in observations)
-    weights = [RECENCY_DECAY ** (anchor - x) for x, _ in observations]
-    total_weight = sum(weights, ZERO)
-    mean_x = (
-        sum((w * x for w, (x, _) in zip(weights, observations)), ZERO) / total_weight
+    first, last = observations[0][0], observations[-1][0]
+    seed = (
+        (observations[-1][1] - observations[0][1]) / (last - first)
+        if with_trend
+        else ZERO
     )
-    mean_y = (
-        sum((w * y for w, (_, y) in zip(weights, observations)), ZERO) / total_weight
+    trend_rates = SMOOTHING_GRID if with_trend else [ZERO]
+
+    alpha, beta = min(
+        ((alpha, beta) for alpha in SMOOTHING_GRID for beta in trend_rates),
+        key=lambda rates: _squared_error(_smooth(observations, *rates, seed)[2]),
     )
+    level, trend, errors = _smooth(observations, alpha, beta, seed)
+    sigma = (_squared_error(errors) / max(1, len(errors) - 1)).sqrt()
 
-    slope = ZERO
-    if with_trend:
-        covariance = sum(
-            (
-                w * (x - mean_x) * (y - mean_y)
-                for w, (x, y) in zip(weights, observations)
-            ),
-            ZERO,
-        )
-        variance = sum(
-            (w * (x - mean_x) ** 2 for w, (x, _) in zip(weights, observations)), ZERO
-        )
-        if variance:
-            slope = covariance / variance
-
-    intercept = mean_y - slope * mean_x
-    residuals = [y - (intercept + slope * x) for x, y in observations]
-    dof = max(1, len(observations) - (2 if with_trend else 1))
-    sigma = (sum((r * r for r in residuals), ZERO) / dof).sqrt()
-
-    return _Fit(
-        level=intercept + slope * anchor, slope=slope, sigma=sigma, anchor=anchor
-    )
+    return _Fit(level=level, trend=trend, sigma=sigma, anchor=last)
 
 
 def _point(
@@ -129,6 +135,8 @@ def forecast_history(
         for index, metrics in enumerate(history)
         if not metrics.is_bootstrap and metrics.period.end <= today
     ]
+    while settled and not _was_recorded(settled[0][1]):
+        settled.pop(0)
     while settled and not _was_recorded(settled[-1][1]):
         settled.pop()
     return (
