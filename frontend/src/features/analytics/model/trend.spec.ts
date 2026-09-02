@@ -36,7 +36,15 @@ describe('chartablePeriods', () => {
       entry({ period: '2026-02-01' }),
     ]
 
-    expect(chartablePeriods(rows).map((r) => r.period)).toEqual(['2026-02-01'])
+    expect(chartablePeriods(rows, new Set()).map((r) => r.period)).toEqual(['2026-02-01'])
+  })
+
+  it('leaves a period the forecast covers to the forecast, so a half-finished month is not plotted as a collapse', () => {
+    const rows = [entry({ period: '2026-08-01' }), entry({ period: '2026-09-01', income: 0 })]
+
+    expect(chartablePeriods(rows, new Set(['2026-09-01'])).map((r) => r.period)).toEqual([
+      '2026-08-01',
+    ])
   })
 })
 

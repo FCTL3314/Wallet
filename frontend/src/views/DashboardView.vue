@@ -26,6 +26,7 @@ import {
   forecastPoints,
   horizonLabel,
   horizonsFor,
+  projectedPeriods,
 } from '../features/analytics/model/forecast'
 import {
   balanceSeries,
@@ -79,6 +80,8 @@ const HINT_OPENING =
 
 const HINT_FORECAST =
     'Projected from the periods above, not recorded. Income and profit are extrapolated with a damped trend, expense stays income minus profit, and the balance is carried forward by the projected profit.'
+const HINT_OPEN_PERIOD =
+    'This period has not finished yet, so it counts only what is recorded so far. The projected row below covers the whole period.'
 const FORECAST_STORAGE_KEY = 'wallet.forecast-horizon'
 
 const NARROW_X_LABEL_LIMIT = 5
@@ -175,7 +178,12 @@ watch(forecastHorizon, (horizon) => {
 })
 
 const lastEntry = computed(() => periods.value[periods.value.length - 1] ?? null)
-const chartEntries = computed(() => chartablePeriods(periods.value))
+const forecastEntries = computed(() => forecast.value?.periods ?? [])
+const projected = computed(() => projectedPeriods(forecastEntries.value))
+const chartEntries = computed(() => chartablePeriods(periods.value, projected.value))
+const coversOpenPeriod = computed(() =>
+    periods.value.some((entry) => projected.value.has(entry.period)),
+)
 
 const hasAverages = computed(() => (stats.value?.accountable_period_count ?? 0) > 0)
 const avgIncome = computed(() => stats.value?.avg_income ?? 0)
@@ -284,8 +292,6 @@ function highlightPeriod(idx: number | null) {
   hoveredPeriod.value = idx !== null ? (chartEntries.value[idx]?.period ?? null) : null
 }
 
-const forecastEntries = computed(() => forecast.value?.periods ?? [])
-
 const forecastLabels = computed(() =>
     forecastEntries.value.map((entry) => fmtPeriod(entry.period, groupBy.value)),
 )
@@ -328,7 +334,10 @@ const forecastNote = computed(() => {
   const method = data.method === 'trend'
       ? 'a damped trend'
       : 'a flat level, since there is not yet enough history for a trend'
-  return `Dashed: projected with ${method} from ${data.history_points.profit} measured periods. The shaded band is the likely range.`
+  const open = coversOpenPeriod.value
+      ? ' The period still running is projected too — what it has recorded so far is not final.'
+      : ''
+  return `Dashed: projected with ${method} from ${data.history_points.profit} measured periods. The shaded band is the likely range.${open}`
 })
 
 const baseLineOption = computed(() => {
@@ -729,6 +738,11 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
               class="badge-unmeasured"
               :title="HINT_UNMEASURED"
             >No snapshot</span>
+            <span
+              v-if="projected.has(row.period)"
+              class="badge-open"
+              :title="HINT_OPEN_PERIOD"
+            >So far</span>
           </td>
           <td class="col-num">
             <template v-if="Object.keys(row.balances).length">
@@ -1003,7 +1017,8 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
   padding: 0 18px 6px;
 }
 
-.badge-unmeasured {
+.badge-unmeasured,
+.badge-open {
   display: inline-block;
   margin-left: 8px;
   padding: 2px 8px;

@@ -26,6 +26,9 @@ class Period:
     def contains(self, day: date) -> bool:
         return self.start <= day <= self.end
 
+    def has_ended(self, today: date) -> bool:
+        return self.end <= today
+
 
 def _month_period(year: int, month: int) -> Period:
     return Period(date(year, month, 1), date(year, month, monthrange(year, month)[1]))

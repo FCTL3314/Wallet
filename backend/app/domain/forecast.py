@@ -43,6 +43,13 @@ class Forecast:
 
 
 @dataclass(frozen=True)
+class ForecastBasis:
+    income: list[Observation]
+    profit: list[Observation]
+    origin: int
+
+
+@dataclass(frozen=True)
 class _Fit:
     level: Decimal
     trend: Decimal
@@ -127,21 +134,27 @@ def _was_recorded(metrics: PeriodMetrics) -> bool:
     return metrics.is_measured or metrics.income != ZERO
 
 
-def forecast_history(
-    history: list[PeriodMetrics], today: date
-) -> tuple[list[Observation], list[Observation]]:
-    settled = [
+def forecast_basis(history: list[PeriodMetrics], today: date) -> ForecastBasis | None:
+    ended = [
         (index, metrics)
         for index, metrics in enumerate(history)
-        if not metrics.is_bootstrap and metrics.period.end <= today
+        if metrics.period.has_ended(today)
     ]
+    if not ended:
+        return None
+
+    settled = [(index, metrics) for index, metrics in ended if not metrics.is_bootstrap]
     while settled and not _was_recorded(settled[0][1]):
         settled.pop(0)
     while settled and not _was_recorded(settled[-1][1]):
         settled.pop()
-    return (
-        [(index, metrics.income) for index, metrics in settled],
-        [(index, metrics.profit) for index, metrics in settled if metrics.is_measured],
+
+    return ForecastBasis(
+        income=[(index, metrics.income) for index, metrics in settled],
+        profit=[
+            (index, metrics.profit) for index, metrics in settled if metrics.is_measured
+        ],
+        origin=ended[-1][0],
     )
 
 

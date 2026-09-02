@@ -23,8 +23,11 @@ export function trendOption(key: TrendKey): TrendOption {
   return TREND_OPTIONS.find((option) => option.key === key) ?? TREND_OPTIONS[0]!
 }
 
-export function chartablePeriods(periods: SummaryEntry[]): SummaryEntry[] {
-  return periods.filter((entry) => !entry.is_bootstrap)
+export function chartablePeriods(
+  periods: SummaryEntry[],
+  projected: Set<string>,
+): SummaryEntry[] {
+  return periods.filter((entry) => !entry.is_bootstrap && !projected.has(entry.period))
 }
 
 export function sourcesByPeriod(

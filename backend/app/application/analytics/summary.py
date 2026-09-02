@@ -8,7 +8,7 @@ from app.domain.forecast import (
     ForecastMetrics,
     ForecastPoint,
     build_forecast,
-    forecast_history,
+    forecast_basis,
 )
 from app.domain.metrics import (
     GrowthStat,
@@ -148,11 +148,10 @@ class SummaryUseCase:
             "rate_coverage": rate_coverage,
             "forecast": _build_forecast(
                 history=history,
-                anchor=converter.collapse(last_balances, range_end),
+                converter=converter,
                 group_by=group_by,
                 horizon=horizon,
                 today=today or date.today(),
-                currency=converter.target,
             ),
         }
 
@@ -173,22 +172,26 @@ def _forecast_row(period: Period, metrics: ForecastMetrics) -> dict:
 
 def _build_forecast(
     history: list[PeriodMetrics],
-    anchor: Decimal,
+    converter: MoneyConverter,
     group_by: GroupBy,
     horizon: int,
     today: date,
-    currency: str | None,
 ) -> dict | None:
     if horizon <= 0 or not history:
         return None
 
-    income, profit = forecast_history(history, today)
+    basis = forecast_basis(history, today)
+    if basis is None:
+        return None
 
-    forecast = build_forecast(income, profit, anchor, len(history) - 1, horizon)
+    settled = history[basis.origin]
+    anchor = converter.collapse(settled.balances, settled.period.end)
+
+    forecast = build_forecast(basis.income, basis.profit, anchor, basis.origin, horizon)
     if forecast is None:
         return None
 
-    ahead = extend_periods(history[-1].period, horizon, group_by)
+    ahead = extend_periods(settled.period, horizon, group_by)
     return {
         "periods": [
             _forecast_row(period, metrics)
@@ -199,7 +202,7 @@ def _build_forecast(
             "income": forecast.income_points,
             "profit": forecast.profit_points,
         },
-        "currency": currency,
+        "currency": converter.target,
     }
 
 

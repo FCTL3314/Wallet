@@ -6,7 +6,7 @@ from app.domain.forecast import (
     TREND,
     Observation,
     build_forecast,
-    forecast_history,
+    forecast_basis,
 )
 from app.domain.metrics import PeriodMetrics
 from app.domain.periods import Period
@@ -221,36 +221,74 @@ def test_history_point_counts_are_reported_per_series() -> None:
 def test_an_unmeasured_period_is_kept_for_income_but_not_for_profit() -> None:
     history = [entry(1), entry(2, is_measured=False), entry(3)]
 
-    income, profit = forecast_history(history, date(2026, 12, 31))
+    basis = forecast_basis(history, date(2026, 12, 31))
 
-    assert [index for index, _ in income] == [0, 1, 2]
-    assert [index for index, _ in profit] == [0, 2]
+    assert basis is not None
+    assert [index for index, _ in basis.income] == [0, 1, 2]
+    assert [index for index, _ in basis.profit] == [0, 2]
 
 
 def test_the_bootstrap_period_is_never_learned_from() -> None:
     history = [entry(1, is_bootstrap=True), entry(2), entry(3)]
 
-    income, profit = forecast_history(history, date(2026, 12, 31))
+    basis = forecast_basis(history, date(2026, 12, 31))
 
-    assert [index for index, _ in income] == [1, 2]
-    assert [index for index, _ in profit] == [1, 2]
+    assert basis is not None
+    assert [index for index, _ in basis.income] == [1, 2]
+    assert [index for index, _ in basis.profit] == [1, 2]
 
 
 def test_a_period_that_has_not_finished_yet_is_not_learned_from() -> None:
     history = [entry(1), entry(2), entry(3)]
 
-    income, profit = forecast_history(history, date(2026, 3, 10))
+    basis = forecast_basis(history, date(2026, 3, 10))
 
-    assert [index for index, _ in income] == [0, 1]
-    assert [index for index, _ in profit] == [0, 1]
+    assert basis is not None
+    assert [index for index, _ in basis.income] == [0, 1]
+    assert [index for index, _ in basis.profit] == [0, 1]
+
+
+def test_the_projection_starts_at_the_period_still_in_progress() -> None:
+    history = [entry(1), entry(2), entry(3)]
+
+    basis = forecast_basis(history, date(2026, 3, 10))
+
+    assert basis is not None
+    assert basis.origin == 1
+
+
+def test_the_projection_starts_after_the_last_period_once_it_has_ended() -> None:
+    history = [entry(1), entry(2), entry(3)]
+
+    basis = forecast_basis(history, date(2026, 12, 31))
+
+    assert basis is not None
+    assert basis.origin == 2
+
+
+def test_an_unrecorded_tail_still_moves_the_projection_start_forward() -> None:
+    history = [entry(1), entry(2), entry(3, income="0", is_measured=False)]
+
+    basis = forecast_basis(history, date(2026, 12, 31))
+
+    assert basis is not None
+    assert [index for index, _ in basis.income] == [0, 1]
+    assert basis.origin == 2
+
+
+def test_a_history_where_nothing_has_finished_yields_no_basis() -> None:
+    history = [entry(1), entry(2)]
+
+    assert forecast_basis(history, date(2025, 12, 31)) is None
 
 
 def test_skipped_periods_keep_their_calendar_position() -> None:
     history = [entry(1), entry(2, is_measured=False), entry(3), entry(4)]
 
-    _, profit = forecast_history(history, date(2026, 12, 31))
+    basis = forecast_basis(history, date(2026, 12, 31))
 
-    assert [index for index, _ in profit] == [0, 2, 3]
+    assert basis is not None
+    assert [index for index, _ in basis.profit] == [0, 2, 3]
 
 
 def test_periods_after_the_last_record_are_not_read_as_zero_income() -> None:
@@ -258,27 +296,30 @@ def test_periods_after_the_last_record_are_not_read_as_zero_income() -> None:
         entry(m, income="0", profit="0", is_measured=False) for m in (4, 5, 6)
     ]
 
-    income, profit = forecast_history(history, date(2026, 12, 31))
+    basis = forecast_basis(history, date(2026, 12, 31))
 
-    assert [index for index, _ in income] == [0, 1, 2]
-    assert [index for index, _ in profit] == [0, 1, 2]
+    assert basis is not None
+    assert [index for index, _ in basis.income] == [0, 1, 2]
+    assert [index for index, _ in basis.profit] == [0, 1, 2]
 
 
 def test_a_quiet_month_between_records_still_counts_as_zero_income() -> None:
     history = [entry(1), entry(2, income="0"), entry(3)]
 
-    income, _ = forecast_history(history, date(2026, 12, 31))
+    basis = forecast_basis(history, date(2026, 12, 31))
 
-    assert [index for index, _ in income] == [0, 1, 2]
+    assert basis is not None
+    assert [index for index, _ in basis.income] == [0, 1, 2]
 
 
 def test_a_range_with_nothing_recorded_yields_no_observations() -> None:
     history = [entry(m, income="0", is_measured=False) for m in (1, 2, 3)]
 
-    income, profit = forecast_history(history, date(2026, 12, 31))
+    basis = forecast_basis(history, date(2026, 12, 31))
 
-    assert income == []
-    assert profit == []
+    assert basis is not None
+    assert basis.income == []
+    assert basis.profit == []
 
 
 def test_a_gap_since_the_last_record_is_damped_like_any_other_distance() -> None:

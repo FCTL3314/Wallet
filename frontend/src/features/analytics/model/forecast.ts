@@ -37,6 +37,10 @@ export function forecastPoints(entries: ForecastEntry[], key: TrendKey): Forecas
   return entries.map((entry) => entry[FIELD_BY_KEY[key]])
 }
 
+export function projectedPeriods(entries: ForecastEntry[]): Set<string> {
+  return new Set(entries.map((entry) => entry.period))
+}
+
 function gap(length: number): (number | null)[] {
   return Array.from({ length }, () => null)
 }
