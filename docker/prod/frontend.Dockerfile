@@ -6,6 +6,8 @@ COPY frontend/package*.json ./
 RUN npm ci
 
 COPY frontend/ .
+ARG APP_COMMIT=dev
+ENV APP_COMMIT=$APP_COMMIT
 RUN npm run build
 
 FROM nginx:alpine

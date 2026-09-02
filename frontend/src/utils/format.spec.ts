@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   fmtAmount,
   fmtCompactMoney,
+  fmtDate,
+  fmtDateTime,
   fmtMoney,
   fmtPeriod,
   fmtSignedMoney,
@@ -79,5 +81,21 @@ describe('fmtPeriod', () => {
 describe('localDateStr', () => {
   it('uses local calendar fields, so a late-evening date does not roll back a day', () => {
     expect(localDateStr(new Date(2026, 0, 1, 23, 30))).toBe('2026-01-01')
+  })
+})
+
+describe('fmtDate', () => {
+  it('renders an ISO timestamp as a readable day', () => {
+    expect(fmtDate('2026-09-02T14:32:00Z')).toMatch(/Sep 2, 2026/)
+  })
+
+  it('falls back to the raw value when the timestamp is unusable', () => {
+    expect(fmtDate('dev')).toBe('dev')
+  })
+})
+
+describe('fmtDateTime', () => {
+  it('falls back to the raw value when the timestamp is unusable', () => {
+    expect(fmtDateTime('')).toBe('')
   })
 })

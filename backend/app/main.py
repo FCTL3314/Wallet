@@ -22,6 +22,7 @@ from app.api import (
     reports,
     storage,
     transactions,
+    version,
 )
 from app.core.config import settings
 from app.core.database import get_db
@@ -89,6 +90,7 @@ for router in [
     balance_snapshots.router,
     analytics.router,
     reports.router,
+    version.router,
 ]:
     app.include_router(router, prefix=settings.API_PREFIX)
 

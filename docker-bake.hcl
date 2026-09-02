@@ -22,6 +22,7 @@ target "backend" {
 target "frontend" {
   context    = "."
   dockerfile = "docker/prod/frontend.Dockerfile"
+  args       = { APP_COMMIT = "${TAG}" }
   tags       = ["${img("frontend")}:latest", "${img("frontend")}:${TAG}"]
   cache-from = ["type=gha,scope=frontend"]
   cache-to   = ["type=gha,scope=frontend,mode=max"]

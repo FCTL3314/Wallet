@@ -4,6 +4,8 @@ const numberFmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, max
 const preciseFmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 8 })
 const compactFmt = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 const monthFmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short' })
+const dateFmt = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
+const dateTimeFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' })
 
 export function localDateStr(d: Date = new Date()): string {
   const y = d.getFullYear()
@@ -40,4 +42,14 @@ export function fmtPeriod(iso: string, groupBy: PeriodGrouping = 'month'): strin
   const month = Number(monthPart) || 1
   if (groupBy === 'quarter') return `Q${Math.floor((month - 1) / 3) + 1} ${year}`
   return monthFmt.format(new Date(year, month - 1, 1))
+}
+
+export function fmtDate(iso: string): string {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : dateFmt.format(date)
+}
+
+export function fmtDateTime(iso: string): string {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : dateTimeFmt.format(date)
 }

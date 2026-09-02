@@ -41,6 +41,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://wallet:wallet@db:5432/wallet}
       PYTHONPATH: /app
+      APP_COMMIT: ${IMAGE_TAG:-dev}
       SECRET_KEY: ${SECRET_KEY}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}

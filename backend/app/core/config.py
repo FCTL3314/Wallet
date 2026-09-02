@@ -5,6 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     PROJECT_NAME: str = "Wallet"
     API_PREFIX: str = "/api"
+    APP_COMMIT: str = "dev"
 
     DATABASE_URL: str = "postgresql+asyncpg://wallet:wallet@localhost:5432/wallet"
 
