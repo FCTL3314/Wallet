@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { storeToRefs } from 'pinia'
 import { useReferencesStore } from '../stores/references'
-import { useAuthStore } from '../stores/auth'
+import { usePreferredCurrency } from '../composables/useConversionTarget'
 import { useNotificationsStore } from '../stores/notifications'
 import {
   currenciesApi, storageLocationsApi, storageAccountsApi, incomeSourcesApi,
   type Currency, type StorageLocation, type IncomeSource, type CatalogCurrency,
-  type RateInfo, type UserManualRate,
+  type RateInfo,
 } from '../api/references'
-import { fmtMoney, localDateStr } from '../utils/format'
+import { fmtRate, localDateStr } from '../utils/format'
+import { useAsync } from '../composables/useAsync'
 import { useCrudSection } from '../composables/useCrudSection'
 import BaseButton from '../components/BaseButton.vue'
 import BaseCard from '../components/BaseCard.vue'
@@ -33,12 +33,10 @@ const SYSTEM_RATE_CURRENCY = 'USD'
 const route = useRoute()
 const router = useRouter()
 const refs = useReferencesStore()
-const authStore = useAuthStore()
 const notifications = useNotificationsStore()
-const { user } = storeToRefs(authStore)
 const fetchAll = () => refs.fetchAll()
 
-const baseCurrencyCode = computed(() => user.value?.base_currency_code ?? 'USD')
+const baseCurrencyCode = usePreferredCurrency()
 const baseCurrency = computed(
   () => refs.currencies.find((c) => c.code === baseCurrencyCode.value) ?? null
 )
@@ -62,48 +60,41 @@ function warnIncomplete(message: string) {
   notifications.add({ type: 'warning', title: 'Nothing to add', message })
 }
 
-const catalogLoading = ref(false)
-const filteredCatalog = ref<CatalogCurrency[]>([])
-
 const addMode = ref<'catalog' | 'custom'>('catalog')
 
 const catalogSearch = ref('')
 const selectedCatalog = ref<CatalogCurrency | null>(null)
 
-const addedCatalogIds = computed(() =>
-  new Set(refs.currencies.map((c) => c.catalog_id).filter((id) => id !== null))
-)
-
 const showCatalogDropdown = ref(false)
 
 let catalogDebounce: ReturnType<typeof setTimeout> | null = null
 
-async function fetchCatalog(search: string) {
-  catalogLoading.value = true
-  try {
-    const { data } = await currenciesApi.catalog(
-      search.trim()
-        ? { search: search.trim(), limit: 20 }
-        : { limit: 50 }
-    )
-    filteredCatalog.value = data.filter((c) => !addedCatalogIds.value.has(c.id))
-  } finally {
-    catalogLoading.value = false
-  }
-}
+const {data: catalog, loading: catalogLoading, execute: fetchCatalog} = useAsync(async () => {
+  const search = catalogSearch.value.trim()
+  const { data } = await currenciesApi.catalog(search ? { search, limit: 20 } : { limit: 50 })
+  return search === catalogSearch.value.trim() ? data : []
+})
+const filteredCatalog = computed(() => (catalog.value ?? []).filter(item => !refs.currencyByCode(item.code)))
 
-watch(catalogSearch, (val) => {
+watch(catalogSearch, () => {
   if (catalogDebounce) clearTimeout(catalogDebounce)
-  catalogDebounce = setTimeout(() => fetchCatalog(val), 200)
+  catalog.value = null
+  if (!selectedCatalog.value) catalogDebounce = setTimeout(fetchCatalog, 200)
+})
+
+onBeforeUnmount(() => {
+  if (catalogDebounce) clearTimeout(catalogDebounce)
 })
 
 function onCatalogInputFocus() {
   showCatalogDropdown.value = true
-  if (!filteredCatalog.value.length) fetchCatalog(catalogSearch.value)
+  if (!catalog.value && !catalogLoading.value) fetchCatalog()
 }
 
-function onCatalogInputBlur() {
-  setTimeout(() => { showCatalogDropdown.value = false }, 150)
+function onCatalogFocusOut(event: FocusEvent) {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) {
+    showCatalogDropdown.value = false
+  }
 }
 
 function selectCatalogItem(item: CatalogCurrency) {
@@ -131,7 +122,10 @@ function switchToCatalog() {
   newCustom.value = { code: '', symbol: '', name: '' }
 }
 
+const currencySaving = ref(false)
+
 async function addCurrency() {
+  if (currencySaving.value) return
   if (!canAddCurrency.value) {
     warnIncomplete(
       addMode.value === 'catalog'
@@ -140,27 +134,29 @@ async function addCurrency() {
     )
     return
   }
-  if (addMode.value === 'catalog' && selectedCatalog.value) {
-    await currenciesApi.create({ catalog_id: selectedCatalog.value.id })
-    selectedCatalog.value = null
-    catalogSearch.value = ''
-  } else {
-    await currenciesApi.create({
-      code: newCustom.value.code.trim(),
-      symbol: newCustom.value.symbol.trim(),
-      name: newCustom.value.name.trim() || undefined,
-    })
-    newCustom.value = { code: '', symbol: '', name: '' }
+  currencySaving.value = true
+  try {
+    if (addMode.value === 'catalog' && selectedCatalog.value) {
+      await currenciesApi.create({ catalog_id: selectedCatalog.value.id })
+      selectedCatalog.value = null
+      catalogSearch.value = ''
+    } else {
+      await currenciesApi.create({
+        code: newCustom.value.code.trim(),
+        symbol: newCustom.value.symbol.trim(),
+        name: newCustom.value.name.trim() || undefined,
+      })
+      newCustom.value = { code: '', symbol: '', name: '' }
+    }
+    await refs.fetchAll()
+  } finally {
+    currencySaving.value = false
   }
-  await refs.fetchAll()
-  await loadAllRates()
-  await fetchCatalog(catalogSearch.value)
 }
 
 const deleteCurrency = async (id: number) => {
   await currenciesApi.delete(id)
   await refs.fetchAll()
-  rateInfoMap.value.delete(id)
 }
 
 const editingCurrency = ref<Currency | null>(null)
@@ -171,71 +167,60 @@ function openEditCurrency(c: Currency) {
   editCurrencyForm.value = { code: c.code, symbol: c.symbol, name: c.name ?? '' }
 }
 
+const currencyChanges = computed(() => {
+  const item = editingCurrency.value
+  const changes: Partial<Pick<Currency, 'code' | 'symbol' | 'name'>> = {}
+  if (!item) return changes
+  const code = editCurrencyForm.value.code.trim().toUpperCase()
+  const symbol = editCurrencyForm.value.symbol.trim()
+  const name = editCurrencyForm.value.name.trim() || null
+  if (code !== item.code) changes.code = code
+  if (symbol !== item.symbol) changes.symbol = symbol
+  if (item.is_custom && name !== item.name) changes.name = name
+  return changes
+})
+
+const canSaveCurrency = computed(() =>
+  !!editCurrencyForm.value.code.trim() && !!editCurrencyForm.value.symbol.trim() && Object.keys(currencyChanges.value).length > 0
+)
+
 async function saveEditCurrency() {
-  if (!editingCurrency.value) return
-  await currenciesApi.update(editingCurrency.value.id, {
-    code: editCurrencyForm.value.code,
-    symbol: editCurrencyForm.value.symbol,
-    name: editCurrencyForm.value.name || undefined,
-  })
-  editingCurrency.value = null
-  await refs.fetchAll()
-}
-
-const rateInfoMap = ref<Map<number, RateInfo>>(new Map())
-
-async function loadAllRates() {
-  const { data } = await currenciesApi.ratesAll(baseCurrencyCode.value)
-  rateInfoMap.value = new Map(
-    Object.entries(data).map(([id, info]) => [Number(id), info])
-  )
-}
-
-watch(baseCurrencyCode, () => {
-  if (refs.currencies.length) loadAllRates()
-})
-
-function tryAutoOpenRates() {
-  const openRatesId = Number(route.query.openRates)
-  if (openRatesId) {
-    const currency = refs.currencies.find((c) => c.id === openRatesId)
-    if (currency) openManualRatesModal(currency)
+  if (!editingCurrency.value || !canSaveCurrency.value || currencySaving.value) return
+  currencySaving.value = true
+  try {
+    await currenciesApi.update(editingCurrency.value.id, currencyChanges.value)
+    editingCurrency.value = null
+    await refs.fetchAll()
+  } finally {
+    currencySaving.value = false
   }
 }
 
-onMounted(async () => {
-  await fetchCatalog('')
-
-  if (refs.currencies.length) {
-    await loadAllRates()
-    tryAutoOpenRates()
-  } else {
-    const unwatch = refs.$subscribe(() => {
-      if (refs.currencies.length) {
-        unwatch()
-        loadAllRates()
-        tryAutoOpenRates()
-      }
-    })
-  }
+const { data: rates, execute: loadAllRates } = useAsync(async () => {
+  if (!baseCurrencyCode.value) return {}
+  return (await currenciesApi.ratesAll(baseCurrencyCode.value)).data
 })
+const rateInfoMap = computed(() => rates.value ?? {})
+watch([baseCurrencyCode, () => refs.currencies], loadAllRates, { immediate: true })
 
 const manualRateModalCurrency = ref<Currency | null>(null)
-const manualRates = ref<UserManualRate[]>([])
-const manualRatesLoading = ref(false)
+const { data: manualRates, loading: manualRatesLoading, error: manualRatesError, execute: loadManualRates } = useAsync(async () => {
+  const currency = manualRateModalCurrency.value
+  return currency ? (await currenciesApi.getManualRates(currency.id)).data : []
+})
 const manualRateSaving = ref(false)
 const manualRateError = ref('')
 
 function emptyManualRateForm(toCode: string) {
   return {
     to_code: toCode,
-    rate: '',
+    rate: null as number | null,
     valid_from: localDateStr(),
     valid_to: '',
   }
 }
 
-const manualRateForm = ref(emptyManualRateForm('USD'))
+const manualRateForm = ref(emptyManualRateForm(''))
 
 const manualRateTargets = computed(() =>
   refs.currencies.filter((c) => c.id !== manualRateModalCurrency.value?.id)
@@ -245,28 +230,19 @@ watch(manualRateForm, () => { manualRateError.value = '' }, { deep: true })
 
 async function openManualRatesModal(c: Currency) {
   manualRateModalCurrency.value = c
-  manualRateForm.value = emptyManualRateForm(baseCurrencyCode.value)
+  const target = manualRateTargets.value.find(target => target.code === baseCurrencyCode.value)
+  manualRateForm.value = emptyManualRateForm(target?.code ?? manualRateTargets.value[0]?.code ?? '')
   manualRateError.value = ''
   showRateHistory.value = false
-  rateHistory.value = []
-  await loadManualRates(c.id)
-}
-
-async function loadManualRates(currencyId: number) {
-  manualRatesLoading.value = true
-  try {
-    const { data } = await currenciesApi.getManualRates(currencyId)
-    manualRates.value = data
-  } finally {
-    manualRatesLoading.value = false
-  }
+  rateHistory.value = null
+  await loadManualRates()
 }
 
 function validateManualRate(): string {
   const form = manualRateForm.value
-  if (!form.to_code) return 'Choose the currency to convert to.'
+  if (!manualRateTargets.value.some(target => target.code === form.to_code)) return 'Choose the currency to convert to.'
   const rateVal = Number(form.rate)
-  if (!form.rate.trim() || !Number.isFinite(rateVal) || rateVal <= 0) {
+  if (!Number.isFinite(rateVal) || rateVal <= 0) {
     return 'Enter a rate greater than zero.'
   }
   if (!form.valid_from) return 'Choose the date this rate starts from.'
@@ -303,42 +279,37 @@ async function saveManualRate() {
 
   manualRateForm.value = emptyManualRateForm(manualRateForm.value.to_code)
   manualRateError.value = ''
-  await loadManualRates(currency.id)
-  const { data: ri } = await currenciesApi.getRate(currency.id)
-  rateInfoMap.value.set(currency.id, ri)
+  await Promise.all([loadManualRates(), loadAllRates()])
 }
 
 async function deleteManualRate(rateId: number) {
-  if (!manualRateModalCurrency.value) return
-  await currenciesApi.deleteManualRate(manualRateModalCurrency.value.id, rateId)
-  await loadManualRates(manualRateModalCurrency.value.id)
+  const currency = manualRateModalCurrency.value
+  if (!currency) return
+  await currenciesApi.deleteManualRate(currency.id, rateId)
+  if (manualRateModalCurrency.value?.id === currency.id) await loadManualRates()
+  await loadAllRates()
 }
 
-const rateHistory = ref<RateInfo[]>([])
-const rateHistoryLoading = ref(false)
+const { data: rateHistory, loading: rateHistoryLoading, error: rateHistoryError, execute: loadRateHistory } = useAsync<RateInfo[]>(async () => {
+  const currency = manualRateModalCurrency.value
+  return currency ? (await currenciesApi.rateHistory(currency.id, 30)).data : []
+})
 const showRateHistory = ref(false)
 
-async function loadRateHistory(currencyId: number) {
-  rateHistoryLoading.value = true
-  try {
-    const { data } = await currenciesApi.rateHistory(currencyId, 30)
-    rateHistory.value = data
-  } finally {
-    rateHistoryLoading.value = false
-  }
+function toggleRateHistory() {
+  showRateHistory.value = !showRateHistory.value
+  if (showRateHistory.value) loadRateHistory()
 }
 
-function toggleRateHistory() {
-  if (!showRateHistory.value && manualRateModalCurrency.value && rateHistory.value.length === 0) {
-    loadRateHistory(manualRateModalCurrency.value.id)
-  }
-  showRateHistory.value = !showRateHistory.value
-}
+watch([() => route.query.openRates, () => refs.currencies], ([id]) => {
+  const currency = refs.currencyById(Number(id))
+  if (currency && manualRateModalCurrency.value?.id !== currency.id) openManualRatesModal(currency)
+}, { immediate: true })
 
 function closeManualRatesModal() {
   manualRateModalCurrency.value = null
-  manualRates.value = []
-  rateHistory.value = []
+  manualRates.value = null
+  rateHistory.value = null
   showRateHistory.value = false
   manualRateError.value = ''
   if (route.query.openRates !== undefined) {
@@ -374,9 +345,21 @@ async function saveEditLocation() {
 }
 
 const newAccount = ref({ storage_location_id: 0, currency_id: 0 })
-const canAddAccount = computed(
-  () => Boolean(newAccount.value.storage_location_id && newAccount.value.currency_id)
-)
+const availableAccountCurrencies = computed(() => {
+  const locationId = newAccount.value.storage_location_id
+  const tracked = new Set(refs.storageAccounts.filter(account => account.storage_location_id === locationId).map(account => account.currency_id))
+  return refs.currencies.filter(currency => !tracked.has(currency.id))
+})
+watch(availableAccountCurrencies, currencies => {
+  if (!currencies.some(currency => currency.id === newAccount.value.currency_id)) newAccount.value.currency_id = 0
+})
+const canAddAccount = computed(() => !!newAccount.value.storage_location_id && !!newAccount.value.currency_id)
+const accountHint = computed(() => {
+  if (!refs.storageLocations.length) return 'Add a storage location first.'
+  if (!refs.currencies.length) return 'Add a currency first.'
+  if (!availableAccountCurrencies.value.length) return 'This location already has an account in every currency you track.'
+  return 'Choose a location and currency to add an account.'
+})
 
 async function addAccount() {
   if (!canAddAccount.value) {
@@ -436,7 +419,7 @@ async function saveEditSource() {
       <div class="base-currency-row">
         <span class="base-currency-label">Base currency</span>
         <span class="base-currency-value">
-          {{ baseCurrencyCode }}<template v-if="baseCurrency?.name"> — {{ baseCurrency.name }}</template>
+          {{ baseCurrencyCode || 'No currencies yet' }}<template v-if="baseCurrency?.name"> — {{ baseCurrency.name }}</template>
         </span>
         <RouterLink class="base-currency-link" :to="{ path: '/settings', query: { tab: 'general' } }">
           Change in Settings
@@ -445,14 +428,14 @@ async function saveEditSource() {
 
       <div class="settings-item-row">
         <template v-if="addMode === 'catalog'">
-          <div class="catalog-autocomplete">
+          <div class="catalog-autocomplete" @focusout="onCatalogFocusOut" @keydown.esc="showCatalogDropdown = false">
             <input
               v-model="catalogSearch"
               class="form-input-sm"
               placeholder="Search currency (e.g. USD, Euro)"
-              :disabled="catalogLoading"
+              :aria-busy="catalogLoading"
+              aria-label="Search currencies"
               @focus="onCatalogInputFocus"
-              @blur="onCatalogInputBlur"
               @input="selectedCatalog = null"
             />
             <div v-if="showCatalogDropdown && filteredCatalog.length" class="catalog-dropdown">
@@ -461,7 +444,7 @@ async function saveEditSource() {
                 :key="item.id"
                 type="button"
                 class="catalog-dropdown-item"
-                @mousedown.prevent="selectCatalogItem(item)"
+                @click="selectCatalogItem(item)"
               >
                 <span class="catalog-item-code">{{ item.code }}</span>
                 <span class="catalog-item-name">{{ item.name }}</span>
@@ -472,13 +455,13 @@ async function saveEditSource() {
               </button>
             </div>
           </div>
-          <BaseButton variant="primary" size="sm" :disabled="!canAddCurrency" @click="addCurrency">Add</BaseButton>
+          <BaseButton variant="primary" size="sm" :disabled="!canAddCurrency" :loading="currencySaving" @click="addCurrency">Add</BaseButton>
         </template>
         <template v-else>
-          <input v-model="newCustom.code" placeholder="Code (USD)" class="form-input-sm input-grow" />
-          <input v-model="newCustom.symbol" placeholder="Symbol ($)" class="form-input-sm input-symbol" />
-          <input v-model="newCustom.name" placeholder="Name (optional)" class="form-input-sm input-grow" />
-          <BaseButton variant="primary" size="sm" :disabled="!canAddCurrency" @click="addCurrency">Add</BaseButton>
+          <input v-model="newCustom.code" aria-label="Currency code" maxlength="10" placeholder="Code (USD)" class="form-input-sm input-grow" />
+          <input v-model="newCustom.symbol" aria-label="Currency symbol" maxlength="5" placeholder="Symbol ($)" class="form-input-sm input-symbol" />
+          <input v-model="newCustom.name" aria-label="Currency name" maxlength="100" placeholder="Name (optional)" class="form-input-sm input-grow" />
+          <BaseButton variant="primary" size="sm" :disabled="!canAddCurrency" :loading="currencySaving" @click="addCurrency">Add</BaseButton>
         </template>
       </div>
 
@@ -495,12 +478,12 @@ async function saveEditSource() {
         <div v-for="c in refs.currencies" :key="c.id" class="settings-item">
           <template v-if="editingCurrency?.id === c.id">
             <div class="edit-fields">
-              <input v-model="editCurrencyForm.code" class="form-input-sm input-code" aria-label="Currency code" />
-              <input v-model="editCurrencyForm.symbol" class="form-input-sm input-symbol-sm" aria-label="Currency symbol" />
-              <input v-if="c.is_custom" v-model="editCurrencyForm.name" placeholder="Name (optional)" class="form-input-sm input-grow" aria-label="Currency name" />
+              <input v-model="editCurrencyForm.code" maxlength="10" class="form-input-sm input-code" aria-label="Currency code" />
+              <input v-model="editCurrencyForm.symbol" maxlength="5" class="form-input-sm input-symbol-sm" aria-label="Currency symbol" />
+              <input v-if="c.is_custom" v-model="editCurrencyForm.name" maxlength="100" placeholder="Name (optional)" class="form-input-sm input-grow" aria-label="Currency name" />
             </div>
             <div class="inline-actions">
-              <BaseButton variant="primary" size="sm" @click="saveEditCurrency">Save</BaseButton>
+              <BaseButton variant="primary" size="sm" :disabled="!canSaveCurrency" :loading="currencySaving" @click="saveEditCurrency">Save</BaseButton>
               <BaseButton variant="secondary" size="sm" @click="editingCurrency = null">Cancel</BaseButton>
             </div>
           </template>
@@ -515,14 +498,14 @@ async function saveEditSource() {
                 </span>
               </div>
               <span
-                v-if="rateInfoMap.has(c.id) && rateInfoMap.get(c.id)!.rate && c.code !== baseCurrencyCode"
+                v-if="rateInfoMap[c.id]?.rate && c.code !== baseCurrencyCode"
                 class="currency-rate-inline"
-                :class="{ 'currency-rate-inline--stale': rateInfoMap.get(c.id)!.status === 'stale' }"
+                :class="{ 'currency-rate-inline--stale': rateInfoMap[c.id]!.status === 'stale' }"
               >
-                1 {{ c.code }} = {{ Number(rateInfoMap.get(c.id)!.rate).toFixed(4) }} {{ baseCurrencyCode }}
+                1 {{ c.code }} = {{ fmtRate(Number(rateInfoMap[c.id]!.rate)) }} {{ baseCurrencyCode }}
               </span>
               <span
-                v-else-if="rateInfoMap.has(c.id) && rateInfoMap.get(c.id)!.status === 'missing' && c.code !== baseCurrencyCode"
+                v-else-if="rateInfoMap[c.id]?.status === 'missing' && c.code !== baseCurrencyCode"
                 class="currency-rate-inline currency-rate-inline--missing"
               >
                 no rate
@@ -532,6 +515,7 @@ async function saveEditSource() {
               <button
                 type="button"
                 class="rates-btn"
+                :aria-label="`Manage exchange rates for ${c.code}`"
                 title="Manage manual exchange rates"
                 @click="openManualRatesModal(c)"
               >Rates</button>
@@ -575,7 +559,7 @@ async function saveEditSource() {
       title="Storage Accounts"
       :items="refs.storageAccounts"
       :add-disabled="!canAddAccount"
-      add-hint="Pick both a location and a currency to add an account."
+      :add-hint="accountHint"
       @add="addAccount"
     >
       <template #add-form>
@@ -585,7 +569,7 @@ async function saveEditSource() {
         </select>
         <select v-model.number="newAccount.currency_id" class="form-input-sm input-grow" aria-label="Currency">
           <option :value="0" disabled>Currency</option>
-          <option v-for="c in refs.currencies" :key="c.id" :value="c.id">{{ c.code }}</option>
+          <option v-for="c in availableAccountCurrencies" :key="c.id" :value="c.id">{{ c.code }}</option>
         </select>
       </template>
       <template #default="{ item: a }">
@@ -628,6 +612,7 @@ async function saveEditSource() {
     :show="!!manualRateModalCurrency"
     :title="`Manual Exchange Rates — ${manualRateModalCurrency?.code ?? ''}`"
     :submitting="manualRateSaving"
+    :submit-disabled="!manualRateTargets.length"
     submit-label="Add rate"
     cancel-label="Close"
     @close="closeManualRatesModal"
@@ -646,6 +631,7 @@ async function saveEditSource() {
         </div>
         <div class="form-field">
           <label class="form-label" for="manual-rate-to">To</label>
+          <p v-if="!manualRateTargets.length" class="muted">Add a second currency to set a rate.</p>
           <select id="manual-rate-to" v-model="manualRateForm.to_code" class="form-input-sm">
             <option v-for="c in manualRateTargets" :key="c.code" :value="c.code">
               {{ c.code }}<template v-if="c.name"> — {{ c.name }}</template>
@@ -672,14 +658,15 @@ async function saveEditSource() {
         </div>
         <div class="form-field">
           <label class="form-label" for="manual-rate-valid-to">Valid To (optional)</label>
-          <input id="manual-rate-valid-to" v-model="manualRateForm.valid_to" type="date" class="form-input-sm" />
+          <input id="manual-rate-valid-to" v-model="manualRateForm.valid_to" :min="manualRateForm.valid_from" type="date" class="form-input-sm" />
         </div>
       </div>
       <p v-if="manualRateError" class="error-msg" role="alert">{{ manualRateError }}</p>
     </div>
 
     <div v-if="manualRatesLoading" class="manual-rates-loading">Loading rates...</div>
-    <div v-else-if="manualRates.length" class="manual-rates-list">
+    <p v-else-if="manualRatesError" class="field-error" role="alert">{{ manualRatesError }}</p>
+    <div v-else-if="manualRates?.length" class="manual-rates-list">
       <div class="manual-rates-list-title">Existing rates</div>
       <div
         v-for="mr in manualRates"
@@ -687,7 +674,7 @@ async function saveEditSource() {
         class="manual-rate-row"
       >
         <span class="manual-rate-pair">{{ mr.from_code }} → {{ mr.to_code }}</span>
-        <span class="manual-rate-value">{{ fmtMoney(Number(mr.rate), mr.to_code) }}</span>
+        <span class="manual-rate-value">{{ fmtRate(Number(mr.rate)) }} {{ mr.to_code }}</span>
         <span class="manual-rate-dates">{{ mr.valid_from }}<template v-if="mr.valid_to"> – {{ mr.valid_to }}</template></span>
         <BaseConfirmButton @confirm="deleteManualRate(mr.id)" />
       </div>
@@ -695,16 +682,17 @@ async function saveEditSource() {
     <div v-else class="manual-rates-empty">No manual rates yet.</div>
 
     <div class="rate-history-section">
-      <button type="button" class="rate-history-toggle" @click="toggleRateHistory">
-        {{ showRateHistory ? 'Hide' : 'Show' }} system rate history (last 30 days)
+      <button type="button" class="rate-history-toggle" :aria-expanded="showRateHistory" @click="toggleRateHistory">
+        {{ showRateHistory ? 'Hide' : 'Show' }} system rate history (last 30 quotes)
       </button>
       <div v-if="showRateHistory" class="rate-history-list">
         <div v-if="rateHistoryLoading" class="manual-rates-loading">Loading history...</div>
-        <template v-else-if="rateHistory.length">
+        <p v-else-if="rateHistoryError" class="field-error" role="alert">{{ rateHistoryError }}</p>
+        <template v-else-if="rateHistory?.length">
           <div class="rate-history-row" v-for="(entry, i) in rateHistory" :key="i">
             <span class="rate-history-date">{{ entry.valid_date }}</span>
             <span class="rate-history-value">
-              {{ entry.rate ? fmtMoney(Number(entry.rate), SYSTEM_RATE_CURRENCY) : '—' }}
+              {{ entry.rate ? `${fmtRate(Number(entry.rate))} ${SYSTEM_RATE_CURRENCY}` : '—' }}
             </span>
           </div>
         </template>
@@ -1038,6 +1026,7 @@ async function saveEditSource() {
   padding: 0.35rem 0;
   font-size: 0.82rem;
   border-bottom: 1px solid var(--card-border);
+  flex-wrap: wrap;
 }
 
 .manual-rate-row:last-child {

@@ -11,7 +11,7 @@ const { mode, hue } = storeToRefs(themeStore)
 </script>
 
 <template>
-  <div class="accent-picker">
+  <div class="accent-picker" role="group" aria-label="Accent color">
     <button
       v-for="preset in ACCENT_PRESETS"
       :key="preset.key"
@@ -21,6 +21,7 @@ const { mode, hue } = storeToRefs(themeStore)
       :style="{ background: accentSwatchColor(preset.hue, mode) }"
       :title="preset.label"
       :aria-label="preset.label"
+      :aria-pressed="hue === preset.hue"
       @click="themeStore.setHue(preset.hue)"
     />
   </div>
@@ -29,6 +30,7 @@ const { mode, hue } = storeToRefs(themeStore)
 <style scoped>
 .accent-picker {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .accent-swatch {

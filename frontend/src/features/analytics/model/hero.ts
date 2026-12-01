@@ -1,4 +1,5 @@
 import type { BalanceGrowth, BalanceGrowthConverted, SummaryEntry } from '../../../api/analytics'
+import { fmtAmount } from '../../../utils/format'
 
 export interface HeroGrowth {
   delta: number
@@ -9,26 +10,32 @@ export function heroTotal(
   entry: SummaryEntry | null,
   currencyCode: string | null,
   converted: boolean,
-): number {
-  if (!entry) return 0
-  if (converted) return entry.converted_balance ?? 0
-  if (currencyCode) return entry.balances[currencyCode] ?? 0
-  const [first] = Object.values(entry.balances)
-  return first ?? 0
+): number | null {
+  if (!entry) return null
+  const balances = Object.entries(entry.balances)
+  if (!balances.length) return null
+  if (converted) {
+    const holdings = balances.filter(([, amount]) => amount !== 0)
+    if (holdings.length && holdings.every(([code]) => entry.conversion_missing?.includes(code))) return null
+    if (entry.converted_balance != null) return entry.converted_balance
+    if (balances.some(([code]) => code !== currencyCode)) return null
+  }
+  if (currencyCode) return entry.balances[currencyCode] ?? null
+  return balances.length === 1 ? balances[0]![1] : null
 }
 
 export interface HeroDigits {
   sign: string
-  whole: number
+  whole: string
   cents: string
 }
 
 export function heroDigits(total: number): HeroDigits {
-  const cents = Math.round(Math.abs(total) * 100)
+  const [whole = '0', cents = '00'] = fmtAmount(Math.abs(total)).split('.')
   return {
-    sign: total < 0 && cents > 0 ? '−' : '',
-    whole: Math.floor(cents / 100),
-    cents: String(cents % 100).padStart(2, '0'),
+    sign: total < 0 && (whole !== '0' || Number(cents) > 0) ? '−' : '',
+    whole,
+    cents,
   }
 }
 
@@ -38,12 +45,15 @@ export function heroGrowth(
   perCurrency: BalanceGrowth | null,
   currencyCode: string,
 ): HeroGrowth | null {
-  if (converted && convertedGrowth) {
-    return { delta: convertedGrowth.delta, pct: convertedGrowth.pct }
+  if (converted) {
+    return convertedGrowth?.currency === currencyCode
+      ? { delta: convertedGrowth.delta, pct: convertedGrowth.pct }
+      : null
   }
-  if (perCurrency && currencyCode) {
+  const delta = perCurrency?.delta[currencyCode]
+  if (perCurrency && delta != null) {
     return {
-      delta: perCurrency.delta[currencyCode] ?? 0,
+      delta,
       pct: perCurrency.pct[currencyCode] ?? null,
     }
   }

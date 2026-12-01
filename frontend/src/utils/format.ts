@@ -2,6 +2,7 @@ export type PeriodGrouping = 'month' | 'quarter' | 'year'
 
 const numberFmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const preciseFmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 8 })
+const rateFmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 12 })
 const compactFmt = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 const monthFmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short' })
 const dateFmt = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -30,7 +31,7 @@ export function fmtSignedMoney(n: number, currency?: string | null): string {
 }
 
 export function fmtCompactMoney(n: number, currency?: string | null): string {
-  const amount = compactFmt.format(n)
+  const amount = n !== 0 && Math.abs(n) < 1 ? fmtAmount(n) : compactFmt.format(n)
   return currency ? `${currency} ${amount}` : amount
 }
 
@@ -44,8 +45,16 @@ export function fmtPeriod(iso: string, groupBy: PeriodGrouping = 'month'): strin
   return monthFmt.format(new Date(year, month - 1, 1))
 }
 
+export function parseDate(iso: string): Date {
+  return new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00` : iso)
+}
+
+export function fmtRate(rate: number): string {
+  return rateFmt.format(rate)
+}
+
 export function fmtDate(iso: string): string {
-  const date = new Date(iso)
+  const date = parseDate(iso)
   return Number.isNaN(date.getTime()) ? iso : dateFmt.format(date)
 }
 

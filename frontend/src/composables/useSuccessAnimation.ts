@@ -24,6 +24,7 @@ const COLORS = ['#2272cc', '#1fa068', '#f5c832', '#e84565']
 
 export function useSuccessAnimation() {
   function spawn({ x, y, count = 12 }: { x: number; y: number; count?: number }) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     injectStyles()
     for (let i = 0; i < count; i++) {
       const el = document.createElement('div')

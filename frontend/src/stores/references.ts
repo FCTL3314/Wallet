@@ -1,18 +1,31 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import {
   currenciesApi, storageLocationsApi, storageAccountsApi, incomeSourcesApi,
   type Currency, type StorageLocation, type StorageAccount, type IncomeSource,
 } from '../api/references'
 import { getErrorMessage } from '../api/errors'
+import { useAuthStore } from './auth'
 
 export const useReferencesStore = defineStore('references', () => {
+  const auth = useAuthStore()
   const currencies = ref<Currency[]>([])
   const storageLocations = ref<StorageLocation[]>([])
   const storageAccounts = ref<StorageAccount[]>([])
   const incomeSources = ref<IncomeSource[]>([])
   const loaded = ref(false)
   const error = ref<string | null>(null)
+  let latestRequest = 0
+
+  watch(() => auth.user?.id, () => {
+    latestRequest++
+    currencies.value = []
+    storageLocations.value = []
+    storageAccounts.value = []
+    incomeSources.value = []
+    loaded.value = false
+    error.value = null
+  }, { flush: 'sync' })
 
   const _currencyById = computed(() => new Map(currencies.value.map((c) => [c.id, c])))
   const _currencyByCode = computed(() => new Map(currencies.value.map((c) => [c.code, c])))
@@ -21,6 +34,8 @@ export const useReferencesStore = defineStore('references', () => {
   const _incomeSourceById = computed(() => new Map(incomeSources.value.map((s) => [s.id, s])))
 
   async function fetchAll() {
+    if (!auth.user) return
+    const request = ++latestRequest
     error.value = null
     try {
       const [c, sl, sa, is_] = await Promise.all([
@@ -29,13 +44,14 @@ export const useReferencesStore = defineStore('references', () => {
         storageAccountsApi.list(),
         incomeSourcesApi.list(),
       ])
+      if (request !== latestRequest) return
       currencies.value = c.data
       storageLocations.value = sl.data
       storageAccounts.value = sa.data
       incomeSources.value = is_.data
       loaded.value = true
     } catch (e) {
-      error.value = getErrorMessage(e)
+      if (request === latestRequest) error.value = getErrorMessage(e)
     }
   }
 

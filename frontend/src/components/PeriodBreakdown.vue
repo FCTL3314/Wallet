@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, watch } from 'vue'
 import {
   analyticsApi,
   type ExplainParams,
@@ -7,7 +7,8 @@ import {
   type SnapshotRef,
 } from '../api/analytics'
 import { useAsync } from '../composables/useAsync'
-import { fmtMoney, fmtSignedMoney } from '../utils/format'
+import { periodMetrics } from '../features/analytics/model/periodMetrics'
+import { fmtDate, fmtMoney, fmtRate, fmtSignedMoney } from '../utils/format'
 
 const props = defineProps<{ params: ExplainParams }>()
 
@@ -16,9 +17,15 @@ const { data, loading, error, execute } = useAsync<PeriodExplain>(async () => {
   return payload
 })
 
-onMounted(execute)
+watch([
+  () => props.params.period,
+  () => props.params.group_by,
+  () => props.params.currency_id,
+  () => props.params.convert_to,
+], execute, { immediate: true })
 
 const detail = computed(() => data.value)
+const metrics = computed(() => detail.value && periodMetrics(detail.value))
 
 const ccy = computed<string | null>(() => {
   const d = detail.value
@@ -32,16 +39,6 @@ const ccy = computed<string | null>(() => {
   return codes.size === 1 ? ([...codes][0] ?? null) : null
 })
 
-function fmtDate(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number)
-  if (!y || !m || !d) return iso
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  })
-}
-
 function measuredOn(ref: SnapshotRef): string | undefined {
   return ref.measured_on === ref.date ? undefined : `Last counted ${fmtDate(ref.measured_on)}`
 }
@@ -51,6 +48,14 @@ const incomeTotals = computed(() =>
     .map(([code, amount]) => ({ code, amount }))
     .sort((a, b) => a.code.localeCompare(b.code)),
 )
+
+const ratesUsed = computed(() => {
+  const d = detail.value
+  if (!d) return []
+  return Object.entries(d.rates).filter(([code]) => code !== d.currency && (
+    d.balances[code] || d.balance_change[code] || d.income_by_currency[code]
+  ))
+})
 </script>
 
 <template>
@@ -58,7 +63,7 @@ const incomeTotals = computed(() =>
     <p v-if="loading" class="muted bd-note">Loading breakdown…</p>
     <p v-else-if="error" class="bd-error">{{ error }}</p>
 
-    <template v-else-if="detail">
+    <template v-else-if="detail && metrics">
       <p class="muted bd-note">
         Covers {{ fmtDate(detail.period_start) }} — {{ fmtDate(detail.period_end) }}.
       </p>
@@ -164,18 +169,20 @@ const incomeTotals = computed(() =>
         <dl class="bd-math">
           <div class="bd-math-row">
             <dt>Income received</dt>
-            <dd class="num">{{ fmtMoney(detail.income, ccy) }}</dd>
+            <dd class="num" :class="{ muted: metrics.income === null }">
+              {{ metrics.income === null ? '—' : fmtMoney(metrics.income, ccy) }}
+            </dd>
           </div>
           <div class="bd-math-row">
             <dt>Profit (change in tracked balances)</dt>
-            <dd class="num" :class="detail.profit >= 0 ? 'up' : 'down'">
-              {{ fmtMoney(detail.profit, ccy) }}
+            <dd class="num" :class="metrics.profit === null ? 'muted' : (metrics.profit >= 0 ? 'up' : 'down')">
+              {{ metrics.profit === null ? '—' : fmtMoney(metrics.profit, ccy) }}
             </dd>
           </div>
           <div class="bd-math-row bd-math-row--result">
-            <dt>Expense = income − profit</dt>
+            <dt>Expense = max(0, income − profit)</dt>
             <dd class="num">
-              <template v-if="detail.is_measured">{{ fmtMoney(detail.derived_expense, ccy) }}</template>
+              <template v-if="metrics.expense !== null">{{ fmtMoney(metrics.expense, ccy) }}</template>
               <span v-else class="muted">not derived</span>
             </dd>
           </div>
@@ -186,22 +193,22 @@ const incomeTotals = computed(() =>
           had, so no profit or expense is derived from it.
         </p>
         <p v-else-if="!detail.is_measured" class="muted bd-note">
-          No already-tracked account was re-counted inside this period, so the balance was
-          only carried forward. Profit is unknown rather than zero, and no expense is derived.
+          No previously tracked account was measured again this period. Profit and expense
+          require a second measurement.
         </p>
         <p v-if="detail.conversion_missing.length" class="bd-note down">
-          No exchange rate for {{ detail.conversion_missing.join(', ') }} — those amounts are
-          missing from the totals above.
+          No exchange rate for {{ detail.conversion_missing.join(', ') }}. Figures that need
+          those rates are unavailable.
         </p>
       </section>
 
-      <section v-if="Object.keys(detail.rates).length > 1" class="bd-section">
+      <section v-if="ratesUsed.length" class="bd-section">
         <div class="label">Rates used at {{ fmtDate(detail.period_end) }}</div>
         <div class="bd-rates">
-          <span v-for="(rate, code) in detail.rates" :key="code" class="bd-rate">
+          <span v-for="[code, rate] in ratesUsed" :key="code" class="bd-rate">
             <span class="num">1 {{ code }}</span>
             =
-            <span class="num">{{ rate.rate ? fmtMoney(rate.rate, ccy) : `? ${ccy ?? ''}` }}</span>
+            <span class="num">{{ rate.rate != null ? fmtRate(rate.rate) : '?' }} {{ ccy }}</span>
             <span v-if="rate.status !== 'ok'" class="bd-chip">{{ rate.status }}</span>
           </span>
         </div>

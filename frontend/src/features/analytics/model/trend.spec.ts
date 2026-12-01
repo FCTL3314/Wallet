@@ -30,17 +30,21 @@ function entry(overrides: Partial<SummaryEntry> = {}): SummaryEntry {
 }
 
 describe('chartablePeriods', () => {
-  it('drops the bootstrap period, which opens an account rather than measuring one', () => {
+  it('keeps the first balance and any income recorded during the opening period', () => {
     const rows = [
       entry({ period: '2026-01-01', is_bootstrap: true }),
       entry({ period: '2026-02-01' }),
     ]
 
-    expect(chartablePeriods(rows, new Set()).map((r) => r.period)).toEqual(['2026-02-01'])
+    expect(chartablePeriods(rows, new Set())).toEqual(rows)
   })
 
   it('leaves a period the forecast covers to the forecast, so a half-finished month is not plotted as a collapse', () => {
-    const rows = [entry({ period: '2026-08-01' }), entry({ period: '2026-09-01', income: 0 })]
+    const rows = [
+      entry({ period: '2026-08-01' }),
+      entry({ period: '2026-09-01', income: 0 }),
+      entry({ period: '2026-10-01' }),
+    ]
 
     expect(chartablePeriods(rows, new Set(['2026-09-01'])).map((r) => r.period)).toEqual([
       '2026-08-01',
@@ -61,10 +65,10 @@ describe('balanceSeries', () => {
     expect(balanceSeries(rows, 'EUR', false)).toEqual([100])
   })
 
-  it('treats a currency absent from a period as zero, not a gap', () => {
+  it('leaves a gap for periods before the first snapshot in a currency', () => {
     const rows = [entry({ balances: { USD: 800 } })]
 
-    expect(balanceSeries(rows, 'EUR', false)).toEqual([0])
+    expect(balanceSeries(rows, 'EUR', false)).toEqual([null])
   })
 
   it('falls back to the raw balance when conversion produced nothing', () => {
@@ -81,6 +85,13 @@ describe('trendSeries', () => {
     expect(trendSeries(rows, 'income')).toEqual([500])
     expect(trendSeries(rows, 'expense')).toEqual([300])
     expect(trendSeries(rows, 'profit')).toEqual([200])
+  })
+
+  it('plots income but leaves profit and expense unknown between measurements', () => {
+    const rows = [entry({ is_measured: false, income: 250 }), entry({ is_measured: true })]
+    expect(trendSeries(rows, 'income')).toEqual([250, 0])
+    expect(trendSeries(rows, 'expense')).toEqual([null, 0])
+    expect(trendSeries(rows, 'profit')).toEqual([null, 0])
   })
 })
 
@@ -121,8 +132,8 @@ describe('trendBreakdown', () => {
 
     expect(trendBreakdown(rows, 'profit', new Map())).toEqual([
       [
-        { label: 'USD', value: -500, prefix: '' },
-        { label: 'EUR', value: 100, prefix: '+' },
+        { label: 'USD', currency: 'USD', value: -500, prefix: '' },
+        { label: 'EUR', currency: 'EUR', value: 100, prefix: '+' },
       ],
     ])
   })

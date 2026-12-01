@@ -47,7 +47,7 @@ function gap(length: number): (number | null)[] {
 
 export function buildForecastChartInput(
   actualLabels: string[],
-  actualValues: number[],
+  actualValues: (number | null)[],
   forecastLabels: string[],
   points: ForecastPoint[],
 ): ForecastChartInput {
@@ -61,8 +61,14 @@ export function buildForecastChartInput(
   }
   if (!points.length) return empty
 
-  const anchor = actualValues[actualValues.length - 1]
-  const lead = anchor === undefined ? [] : [...gap(actualValues.length - 1), anchor]
+  const lead = gap(actualValues.length)
+  const bandLead = gap(actualValues.length)
+  const last = actualValues.length - 1
+  const anchor = actualValues[last]
+  if (anchor != null) {
+    lead[last] = anchor
+    bandLead[last] = 0
+  }
 
   return {
     labels: [...actualLabels, ...forecastLabels],
@@ -70,7 +76,7 @@ export function buildForecastChartInput(
     projected: [...lead, ...points.map((point) => point.value)],
     bandFloor: [...lead, ...points.map((point) => point.low)],
     bandHeight: [
-      ...(anchor === undefined ? [] : [...gap(actualValues.length - 1), 0]),
+      ...bandLead,
       ...points.map((point) => point.high - point.low),
     ],
     boundary: actualLabels[actualLabels.length - 1] ?? null,

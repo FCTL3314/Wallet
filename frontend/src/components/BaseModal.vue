@@ -20,6 +20,7 @@ const props = withDefaults(defineProps<{
   show: boolean
   dirty?: boolean
   submitting?: boolean
+  submitDisabled?: boolean
   submitLabel?: string
   cancelLabel?: string
   discardMessage?: string
@@ -122,7 +123,7 @@ function onOverlayClick(event: MouseEvent) {
 }
 
 function onSubmit() {
-  if (props.submitting) return
+  if (props.submitting || props.submitDisabled) return
   emit('submit')
 }
 
@@ -196,7 +197,7 @@ onBeforeUnmount(detach)
               <BaseButton variant="secondary" :disabled="submitting" @click="requestClose">
                 {{ cancelLabel }}
               </BaseButton>
-              <BaseButton variant="primary" type="submit" :loading="submitting">
+              <BaseButton variant="primary" type="submit" :disabled="submitDisabled" :loading="submitting">
                 {{ submitLabel }}
               </BaseButton>
             </div>

@@ -1,29 +1,28 @@
 <script lang="ts">
 export type PeriodPreset = 'All' | 'YTD' | '3M' | '6M' | '12M' | 'custom'
-export type PeriodDateField = 'dateFrom' | 'dateTo'
 </script>
 
 <script setup lang="ts">
-import { useId, type VNode } from 'vue'
+import { computed, ref, useId, watch, type VNode } from 'vue'
 import { PhCalendar } from '@phosphor-icons/vue'
 import type { GroupBy } from '../api/analytics'
 
 const PERIOD_PRESETS = ['All', 'YTD', '3M', '6M', '12M'] as const
 const GROUP_BY_OPTIONS = ['month', 'quarter', 'year'] as const
 
-defineProps<{
+const props = defineProps<{
   dateFrom: string
   dateTo: string
   groupBy?: GroupBy
   activePreset: string
-  showGroupBy?: boolean
   stacked?: boolean
 }>()
 
 const emit = defineEmits<{
   'select-preset': [PeriodPreset]
-  'change-date': [PeriodDateField, string]
+  'change-range': [string, string]
   'select-group': [GroupBy]
+  'range-valid': [boolean]
 }>()
 
 defineSlots<{ middle?: () => VNode[] }>()
@@ -32,8 +31,31 @@ const periodLabelId = useId()
 const rangeLabelId = useId()
 const groupLabelId = useId()
 
-function onDateInput(field: PeriodDateField, event: Event) {
-  emit('change-date', field, (event.target as HTMLInputElement).value)
+const draftFrom = ref(props.dateFrom)
+const draftTo = ref(props.dateTo)
+const rangeErrorId = useId()
+const rangeError = computed(() => {
+  if (!draftFrom.value || !draftTo.value) return 'Enter both dates to apply the range.'
+  if (draftFrom.value > draftTo.value) return 'The end date must be on or after the start date.'
+  return ''
+})
+
+watch(rangeError, error => emit('range-valid', !error), { immediate: true })
+
+function syncDates() {
+  draftFrom.value = props.dateFrom
+  draftTo.value = props.dateTo
+}
+
+watch(() => [props.dateFrom, props.dateTo], syncDates)
+
+function applyRange() {
+  if (!rangeError.value) emit('change-range', draftFrom.value, draftTo.value)
+}
+
+function selectPreset(preset: PeriodPreset) {
+  syncDates()
+  emit('select-preset', preset)
 }
 
 function groupLabel(value: GroupBy): string {
@@ -52,7 +74,7 @@ function groupLabel(value: GroupBy): string {
           type="button"
           :class="{ on: activePreset === p }"
           :aria-pressed="activePreset === p"
-          @click="emit('select-preset', p)"
+          @click="selectPreset(p)"
         >{{ p }}</button>
       </div>
     </div>
@@ -62,24 +84,32 @@ function groupLabel(value: GroupBy): string {
       <div class="date-range" role="group" :aria-labelledby="rangeLabelId">
         <PhCalendar :size="14" weight="bold" class="date-icon" aria-hidden="true" />
         <input
-          :value="dateFrom"
+          v-model="draftFrom"
+          :max="draftTo"
           type="date"
           class="form-input-sm date-input"
           aria-label="From date"
-          @input="onDateInput('dateFrom', $event)"
+          :aria-invalid="!!rangeError"
+          :aria-describedby="rangeError ? rangeErrorId : undefined"
+          @change="applyRange"
         />
         <span class="muted date-sep" aria-hidden="true">—</span>
         <input
-          :value="dateTo"
+          v-model="draftTo"
+          :min="draftFrom"
           type="date"
           class="form-input-sm date-input"
           aria-label="To date"
-          @input="onDateInput('dateTo', $event)"
+          :aria-invalid="!!rangeError"
+          :aria-describedby="rangeError ? rangeErrorId : undefined"
+          @change="applyRange"
         />
       </div>
     </div>
 
-    <div v-if="showGroupBy !== false" class="group-select">
+    <p v-if="rangeError" :id="rangeErrorId" class="field-error" role="status">{{ rangeError }}</p>
+
+    <div v-if="groupBy" class="group-select">
       <span :id="groupLabelId" class="label">Group</span>
       <div class="segmented segmented--mini" role="group" :aria-labelledby="groupLabelId">
         <button

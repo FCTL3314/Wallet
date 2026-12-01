@@ -1,3 +1,4 @@
+import { format } from 'echarts/core'
 import { fmtCompactMoney, fmtMoney } from './format'
 
 export const DONUT_COLORS = ['#5585c5', '#4aaa80', '#e0b84a', '#d46878', '#4cbecb', '#78a8e0']
@@ -5,6 +6,7 @@ export const DONUT_COLORS = ['#5585c5', '#4aaa80', '#e0b84a', '#d46878', '#4cbec
 export interface TooltipBreakdownRow {
   label: string
   value: number
+  currency?: string
   prefix?: string
 }
 
@@ -40,7 +42,7 @@ export function buildLineChartOption(
   breakdownByIndex?: (TooltipBreakdownRow[] | null)[],
   extraSeries: unknown[] = [],
 ) {
-  const textMuted = isDark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.45)'
+  const textMuted = isDark ? 'rgba(255,255,255,0.68)' : 'rgba(0,0,0,0.60)'
   const lineColor = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)'
   const splitColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)'
   const crossColor = isDark ? 'rgba(255,255,255,0.20)' : 'rgba(0,0,0,0.15)'
@@ -59,19 +61,19 @@ export function buildLineChartOption(
       axisPointer: { type: 'cross', crossStyle: { color: crossColor } },
       formatter: (params: TooltipParam[]) => {
         const p = params.find(
-          (entry) => !String(entry.seriesId ?? '').startsWith(BAND_SERIES_ID) && entry.value != null,
+          (entry) => !String(entry.seriesId ?? '').startsWith(BAND_SERIES_ID) && Number.isFinite(entry.value),
         )
         const idx = p?.dataIndex ?? null
         onHover(idx)
         if (!p) return ''
-        const val = fmt(Number(p.value))
-        let html = `<span style="font-size:11px;color:${textMuted}">${p.axisValue}</span><br/>${p.marker}${p.seriesName}: <b>${val}</b>`
+        const val = format.encodeHTML(fmt(Number(p.value)))
+        let html = `<span style="font-size:11px;color:${textMuted}">${format.encodeHTML(p.axisValue)}</span><br/>${p.marker}${format.encodeHTML(p.seriesName)}: <b>${val}</b>`
         const rows = idx !== null && breakdownByIndex ? breakdownByIndex[idx] : null
         if (rows && rows.length) {
           html += `<div style="margin-top:6px;padding-top:6px;border-top:1px solid ${lineColor};font-size:11px;">`
           for (const row of rows) {
             const prefix = row.prefix ?? ''
-            html += `<div style="display:flex;justify-content:space-between;gap:12px;"><span style="color:${textMuted}">${row.label}</span><span style="font-variant-numeric:tabular-nums;">${prefix}${fmt(row.value)}</span></div>`
+            html += `<div style="display:flex;justify-content:space-between;gap:12px;"><span style="color:${textMuted}">${format.encodeHTML(row.label)}</span><span style="font-variant-numeric:tabular-nums;">${prefix}${format.encodeHTML(fmtMoney(row.value, row.currency ?? currencyCode))}</span></div>`
           }
           html += `</div>`
         }
@@ -102,7 +104,12 @@ export function buildLineChartOption(
         type: 'line',
         smooth: 0.4,
         data: values,
-        areaStyle: { color: areaColor, opacity: 1 },
+        areaStyle: {
+          color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [
+            { offset: 0, color: areaColor }, { offset: 1, color: 'transparent' },
+          ] },
+          opacity: 1,
+        },
         lineStyle: { color, width: 2 },
         itemStyle: { color },
         symbol: 'circle',
@@ -190,12 +197,13 @@ export function buildDonutChartOption(
       borderColor: tooltipBorder,
       textStyle: { color: tooltipText },
       formatter: (params: { name: string; value: number; percent: number }) =>
-        `${params.name}: <b>${fmtMoney(Number(params.value), currencyCode)}</b> (${params.percent}%)`,
+        `${format.encodeHTML(params.name)}: <b>${format.encodeHTML(fmtMoney(Number(params.value), currencyCode))}</b> (${params.percent}%)`,
     },
     legend: { show: false },
     series: [
       {
         type: 'pie',
+        stillShowZeroSum: false,
         radius: ['44%', '70%'],
         center: ['50%', '50%'],
         data: labels.map((name, i) => ({

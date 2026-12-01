@@ -1,5 +1,7 @@
 import type { IncomeBySourceEntry, SummaryEntry } from '../../../api/analytics'
 import type { TooltipBreakdownRow } from '../../../utils/charts'
+import { heroTotal } from './hero'
+import { periodMetrics } from './periodMetrics'
 
 export type TrendKey = 'balance' | 'income' | 'expense' | 'profit'
 
@@ -27,7 +29,8 @@ export function chartablePeriods(
   periods: SummaryEntry[],
   projected: Set<string>,
 ): SummaryEntry[] {
-  return periods.filter((entry) => !entry.is_bootstrap && !projected.has(entry.period))
+  const firstProjection = [...projected].sort()[0]
+  return firstProjection ? periods.filter(entry => entry.period < firstProjection) : periods
 }
 
 export function sourcesByPeriod(
@@ -40,25 +43,16 @@ export function balanceSeries(
   entries: SummaryEntry[],
   currencyCode: string | null,
   converted: boolean,
-): number[] {
-  return entries.map((entry) => {
-    if (converted && entry.converted_balance != null) return entry.converted_balance
-    if (currencyCode) return entry.balances[currencyCode] ?? 0
-    return Object.values(entry.balances)[0] ?? 0
-  })
-}
-
-const VALUE_BY_KEY: Record<Exclude<TrendKey, 'balance'>, (entry: SummaryEntry) => number> = {
-  income: (entry) => entry.income,
-  expense: (entry) => entry.derived_expense,
-  profit: (entry) => entry.profit,
+): (number | null)[] {
+  return entries.map(entry => heroTotal(entry, currencyCode, converted))
 }
 
 export function trendSeries(
   entries: SummaryEntry[],
   key: Exclude<TrendKey, 'balance'>,
-): number[] {
-  return entries.map(VALUE_BY_KEY[key])
+  sources?: Map<string, Record<string, number>>,
+): (number | null)[] {
+  return entries.map(entry => periodMetrics(entry, sources?.has(entry.period))[key])
 }
 
 export function trendBreakdown(
@@ -67,10 +61,10 @@ export function trendBreakdown(
   sources: Map<string, Record<string, number>>,
 ): (TooltipBreakdownRow[] | null)[] {
   return entries.map((entry) => {
+    if (key === 'balance' || periodMetrics(entry, sources.has(entry.period))[key] === null) return null
     if (key === 'income') return incomeRows(sources.get(entry.period))
     if (key === 'profit') return profitRows(entry)
-    if (key === 'expense') return expenseRows(entry)
-    return null
+    return expenseRows(entry)
   })
 }
 
@@ -87,6 +81,7 @@ function profitRows(entry: SummaryEntry): TooltipBreakdownRow[] | null {
   const rows = Object.entries(entry.balance_change ?? {})
     .map(([label, value]) => ({
       label,
+      currency: label,
       value: Number(value),
       prefix: Number(value) >= 0 ? '+' : '',
     }))
@@ -96,7 +91,6 @@ function profitRows(entry: SummaryEntry): TooltipBreakdownRow[] | null {
 }
 
 function expenseRows(entry: SummaryEntry): TooltipBreakdownRow[] | null {
-  if (!entry.is_measured) return null
   return [
     { label: 'Income', value: entry.income },
     { label: '− Profit', value: entry.profit },

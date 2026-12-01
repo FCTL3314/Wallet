@@ -1,4 +1,5 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useAsync } from './useAsync'
 import { analyticsApi } from '../api/analytics'
 import { localDateStr } from '../utils/format'
 
@@ -13,14 +14,16 @@ export function useDateRange(defaultPreset: string = 'YTD') {
   const activePreset = ref(defaultPreset)
   const allRange = ref<{ from: string; to: string } | null>(null)
 
+  const { data, execute } = useAsync(async () => (await analyticsApi.dateRange()).data)
+
   async function initRange() {
-    const { data: dr } = await analyticsApi.dateRange()
-    if (dr.min_date && dr.max_date) {
-      allRange.value = { from: dr.min_date, to: dr.max_date }
-      if (activePreset.value === 'All') {
-        dateFrom.value = dr.min_date
-        dateTo.value = dr.max_date
-      }
+    await execute()
+    if (!data.value) return
+    const { min_date, max_date } = data.value
+    allRange.value = min_date && max_date ? { from: min_date, to: max_date } : null
+    if (activePreset.value === 'All') {
+      dateFrom.value = allRange.value?.from ?? '2000-01-01'
+      dateTo.value = allRange.value?.to ?? localDateStr()
     }
   }
 
@@ -30,5 +33,6 @@ export function useDateRange(defaultPreset: string = 'YTD') {
     activePreset,
     allRange,
     initRange,
+    rangeLoaded: computed(() => data.value !== null),
   }
 }

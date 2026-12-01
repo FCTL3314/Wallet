@@ -171,6 +171,7 @@
 }
 
 .hero-main {
+    background: radial-gradient(ellipse at top right, var(--accent-soft), transparent 70%), var(--surface);
     padding: 24px 32px;
     display: flex;
     flex-direction: column;
@@ -201,6 +202,11 @@
     gap: 8px;
     margin: 2px 0;
     flex-wrap: wrap;
+}
+
+.hero-digits {
+    max-width: 100%;
+    overflow-wrap: anywhere;
 }
 
 .hero-number .ccy {
@@ -250,6 +256,7 @@
 
 @media (max-width: 640px) {
     .card { border-radius: 18px; padding: 16px; }
+    .card--flush, .card.hero { padding: 0; }
     .hero-main { padding: 20px 16px; }
     .hero-side { padding: 16px; }
     .hero-number { gap: 6px; }

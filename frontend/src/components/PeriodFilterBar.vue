@@ -25,14 +25,13 @@ import type { GroupBy } from '../api/analytics'
 import { localDateStr } from '../utils/format'
 import BaseBottomSheet from './BaseBottomSheet.vue'
 import PeriodFilterControls from './PeriodFilterControls.vue'
-import type { PeriodDateField, PeriodPreset } from './PeriodFilterControls.vue'
+import type { PeriodPreset } from './PeriodFilterControls.vue'
 
 const props = defineProps<{
   dateFrom: string
   dateTo: string
   groupBy?: GroupBy
   activePreset: string
-  showGroupBy?: boolean
   allRange?: { from: string; to: string } | null
   extraFilters?: string[]
 }>()
@@ -45,6 +44,7 @@ const emit = defineEmits<{
 }>()
 
 const sheetOpen = ref(false)
+const sheetRangeValid = ref(true)
 
 let media: MediaQueryList | null = null
 const compact = ref(false)
@@ -89,9 +89,9 @@ function setPreset(preset: PeriodPreset) {
   emit('update:activePreset', preset)
 }
 
-function handleDateInput(field: PeriodDateField, value: string) {
-  if (field === 'dateFrom') emit('update:dateFrom', value)
-  else emit('update:dateTo', value)
+function handleDateInput(from: string, to: string) {
+  emit('update:dateFrom', from)
+  emit('update:dateTo', to)
   emit('update:activePreset', 'custom')
 }
 
@@ -122,7 +122,7 @@ const periodLabel = computed(() =>
 
 const summaryChips = computed<string[]>(() => {
   const chips: string[] = []
-  if (props.showGroupBy !== false && props.groupBy) {
+  if (props.groupBy) {
     chips.push(`${props.groupBy[0]!.toUpperCase()}${props.groupBy.slice(1)}`)
   }
   chips.push(...(props.extraFilters ?? []))
@@ -146,9 +146,8 @@ const summaryAriaLabel = computed(() => {
       :date-to="dateTo"
       :group-by="groupBy"
       :active-preset="activePreset"
-      :show-group-by="showGroupBy"
       @select-preset="setPreset"
-      @change-date="handleDateInput"
+      @change-range="handleDateInput"
       @select-group="selectGroup"
     >
       <template v-if="$slots.middle" #middle>
@@ -182,16 +181,16 @@ const summaryAriaLabel = computed(() => {
       <slot />
     </div>
 
-    <BaseBottomSheet v-model="sheetOpen" title="Filters" close-label="Done">
+    <BaseBottomSheet v-model="sheetOpen" title="Filters" close-label="Done" :done-disabled="!sheetRangeValid">
       <PeriodFilterControls
         stacked
         :date-from="dateFrom"
         :date-to="dateTo"
         :group-by="groupBy"
         :active-preset="activePreset"
-        :show-group-by="showGroupBy"
         @select-preset="setPreset"
-        @change-date="handleDateInput"
+        @range-valid="sheetRangeValid = $event"
+        @change-range="handleDateInput"
         @select-group="selectGroup"
       >
         <template v-if="$slots.middle" #middle>
@@ -315,6 +314,15 @@ const summaryAriaLabel = computed(() => {
     background: var(--surface-hover);
     border-color: var(--hairline-strong);
   }
+}
+
+@media (max-width: 480px) {
+  .filter-summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 5px 7px; border-radius: var(--r-inner); }
+  .summary-icon { grid-column: 1; grid-row: 1; }
+  .summary-text { grid-column: 2; grid-row: 1; }
+  .summary-caret { grid-column: 3; grid-row: 1; }
+  .summary-chips { grid-column: 2 / -1; flex-wrap: wrap; }
+  .summary-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 }
 
 @media (max-width: 640px) {

@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { storeToRefs } from 'pinia'
-import { analyticsApi, type ExpenseTemplate, type ExpenseTemplateItem } from '../api/analytics'
+import { analyticsApi, type ExpenseTemplateItem } from '../api/analytics'
 import { expenseCategoriesApi } from '../api/references'
-import { useReferencesStore } from '../stores/references'
-import { useAuthStore } from '../stores/auth'
+import { usePreferredCurrency } from '../composables/useConversionTarget'
 import { fmtMoney } from '../utils/format'
+import { useAsync } from '../composables/useAsync'
 import { useTable, createColumnHelper } from '../composables/useTable'
 import { useCrudModal } from '../composables/useCrudModal'
+import BaseCard from '../components/BaseCard.vue'
 import BaseModal from '../components/BaseModal.vue'
 import BaseDataTable from '../components/BaseDataTable.vue'
 import BaseStatCard from '../components/BaseStatCard.vue'
@@ -22,16 +22,10 @@ interface ExpenseCategoryForm {
 
 const MONTHS_PER_YEAR = 12
 
-const refs = useReferencesStore()
-const { user } = storeToRefs(useAuthStore())
-const template = ref<ExpenseTemplate | null>(null)
-const loading = ref(false)
+const {data: template, loading, error, execute: load} = useAsync(async () => (await analyticsApi.expenseTemplate()).data)
 const tagInput = ref('')
 
-const budgetCurrency = computed(
-  () => user.value?.base_currency_code ?? refs.currencies[0]?.code ?? null,
-)
-
+const budgetCurrency = usePreferredCurrency()
 const annualTotal = computed(() => (template.value?.total ?? 0) * MONTHS_PER_YEAR)
 
 const amountFieldLabel = computed(() =>
@@ -61,25 +55,11 @@ const expColHelper = createColumnHelper<ExpenseTemplateItem>()
 
 const expenseItems = computed<ExpenseTemplateItem[]>(() => template.value?.items ?? [])
 
-function expenseGlobalFilter(
-  row: { original: ExpenseTemplateItem },
-  _columnId: string,
-  filterValue: string,
-): boolean {
-  const query = String(filterValue).toLowerCase()
-  if (!query) return true
-  const item = row.original
-  if (item.name.toLowerCase().includes(query)) return true
-  return item.tags.some((t) => t.toLowerCase().includes(query))
-}
-expenseGlobalFilter.autoRemove = (val: unknown) => !val
-
 const expenseColumns = [
   expColHelper.accessor('name', {
     id: 'name',
     header: 'Name',
     enableSorting: true,
-    filterFn: expenseGlobalFilter as never,
   }),
   expColHelper.accessor('budgeted_amount', {
     id: 'budgeted_amount',
@@ -87,7 +67,7 @@ const expenseColumns = [
     enableSorting: true,
     meta: { class: 'col-num' },
   }),
-  expColHelper.accessor('tags', {
+  expColHelper.accessor(item => item.tags.join(' '), {
     id: 'tags',
     header: 'Tags',
     enableSorting: false,
@@ -105,30 +85,16 @@ const { table: expenseTable } = useTable(
   { globalFilter: true },
 )
 
-async function load() {
-  loading.value = true
-  try {
-    const { data } = await analyticsApi.expenseTemplate()
-    template.value = data
-  } finally {
-    loading.value = false
-  }
-}
-
-async function afterMutate() {
-  await refs.fetchAll()
-  await load()
-}
-
 const {
   showModal,
   editing,
   removingId,
+  saving,
   newId,
   form,
   openCreate: crudOpenCreate,
   openEdit: crudOpenEdit,
-  save,
+  save: saveCategory,
   remove,
 } = useCrudModal<ExpenseTemplateItem, ExpenseCategoryForm>({
   defaultForm: () => ({ name: '', budgeted_amount: 0, tags: [] }),
@@ -144,9 +110,14 @@ const {
   onDelete: async (id) => {
     await expenseCategoriesApi.delete(id)
   },
-  afterSave: () => afterMutate(),
-  afterDelete: () => afterMutate(),
+  afterSave: load,
+  afterDelete: load,
 })
+
+async function save() {
+  addTag()
+  await saveCategory()
+}
 
 function openCreate() {
   tagInput.value = ''
@@ -164,14 +135,14 @@ onMounted(load)
 <template>
   <div class="sections">
   <div v-if="template" class="kpis">
-    <BaseStatCard label="Budget · monthly">
+    <BaseStatCard label="Monthly budget">
       <div class="stat-value">
         <span v-if="budgetCurrency" class="stat-currency">{{ budgetCurrency }}</span
         >{{ fmtMoney(template.total) }}
       </div>
       <div class="stat-foot"><span class="muted">{{ template.items.length }} categories</span></div>
     </BaseStatCard>
-    <BaseStatCard label="Annual projection" variant="profit">
+    <BaseStatCard label="Annual budget">
       <div class="stat-value">
         <span v-if="budgetCurrency" class="stat-currency">{{ budgetCurrency }}</span
         >{{ fmtMoney(annualTotal) }}
@@ -180,7 +151,11 @@ onMounted(load)
     </BaseStatCard>
   </div>
 
+  <BaseCard v-if="error" role="alert">
+    <div class="row-between"><span>{{ error }}</span><button class="btn btn--sm" @click="load">Retry</button></div>
+  </BaseCard>
   <BaseDataTable
+    v-else
     title="Regular Expenses"
     :table="expenseTable"
     :loading="loading"
@@ -243,7 +218,7 @@ onMounted(load)
   </BaseDataTable>
   </div>
 
-  <BaseModal :show="showModal" :title="`${editing ? 'Edit' : 'New'} Expense Category`" @close="showModal = false" @submit="save">
+  <BaseModal :show="showModal" :submitting="saving" :title="`${editing ? 'Edit' : 'New'} Expense Category`" @close="showModal = false" @submit="save">
     <div class="form-group">
       <label for="expense-name">Name</label>
       <input id="expense-name" v-model="form.name" required />

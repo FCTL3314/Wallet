@@ -16,6 +16,7 @@ import { useReferencesStore } from '../stores/references'
 import { fmtAmount, fmtMoney, localDateStr } from '../utils/format'
 import { useSuccessAnimation } from '../composables/useSuccessAnimation'
 import { useTable, createColumnHelper } from '../composables/useTable'
+import { useCreateShortcut } from '../composables/useCreateShortcut'
 import { useCrudModal } from '../composables/useCrudModal'
 import { useDateRange } from '../composables/useDateRange'
 import BaseModal from '../components/BaseModal.vue'
@@ -40,6 +41,7 @@ const sentinel = useTemplateRef<HTMLElement>('sentinel')
 
 const items = ref<Transaction[]>([])
 const loading = ref(false)
+const pageFailed = ref(false)
 const offset = ref(0)
 const hasMore = ref(true)
 
@@ -53,6 +55,11 @@ const accountFilter = ref<OptionFilter>(ALL_FILTER)
 
 const sortField = ref<TransactionSortField | undefined>(undefined)
 const sortOrder = ref<SortOrder>('desc')
+
+const accountCurrencies = computed(() => {
+  const codes = new Set(storageAccounts.value.map(account => account.currency_id))
+  return currencies.value.filter(currency => codes.has(currency.id))
+})
 
 const hasAccounts = computed(() => storageAccounts.value.length > 0)
 const needsSetup = computed(() => refsLoaded.value && !hasAccounts.value)
@@ -78,7 +85,7 @@ const queryFilters = computed<TransactionQueryFilters>(() => {
 })
 
 const hasActiveFilters = computed(
-  () => sourceFilter.value !== ALL_FILTER || accountFilter.value !== ALL_FILTER,
+  () => activePreset.value !== 'All' || sourceFilter.value !== ALL_FILTER || accountFilter.value !== ALL_FILTER,
 )
 
 const tableEmptyMessage = computed(() => {
@@ -86,6 +93,11 @@ const tableEmptyMessage = computed(() => {
   if (hasActiveFilters.value) return 'No income matches the current filters.'
   return 'No income transactions yet.'
 })
+
+const filterChips = computed(() => [
+  sourceFilter.value === ALL_FILTER ? '' : sourceName(sourceFilter.value),
+  accountFilter.value === ALL_FILTER ? '' : refs.storageAccountLabelById(accountFilter.value),
+].filter(Boolean))
 
 const addButtonHint = computed(() =>
   needsSetup.value ? 'Create a storage account before adding income.' : undefined,
@@ -115,6 +127,7 @@ const {
   removingId,
   newId,
   touchedFields,
+  saving,
   form,
   openCreate: crudOpenCreate,
   openEdit,
@@ -135,13 +148,13 @@ const {
     await transactionsApi.delete(id)
   },
   afterSave: async (isCreate) => {
-    await reload()
+    await refreshAfterMutation()
     if (isCreate && addBtnRef.value) {
       const rect = addBtnRef.value.getBoundingClientRect()
       spawn({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
     }
   },
-  afterDelete: () => reload(),
+  afterDelete: refreshAfterMutation,
 })
 
 const formAccountOptions = computed(() =>
@@ -152,6 +165,8 @@ function openCreate() {
   if (!hasAccounts.value) return
   crudOpenCreate()
 }
+
+useCreateShortcut(() => refsLoaded.value, openCreate)
 
 function onCurrencyChange(event: Event) {
   const currencyId = Number((event.target as HTMLSelectElement).value)
@@ -240,6 +255,7 @@ async function loadPage(reset = false) {
   }
   if (!hasMore.value || loading.value) return
   loading.value = true
+  pageFailed.value = false
   const gen = ++loadGen
   const params: TransactionFilters = {
     ...queryFilters.value,
@@ -254,7 +270,7 @@ async function loadPage(reset = false) {
     hasMore.value = data.length === PAGE_SIZE
     offset.value += data.length
   } catch {
-    if (gen === loadGen) hasMore.value = false
+    if (gen === loadGen) pageFailed.value = true
   } finally {
     if (gen === loadGen) loading.value = false
   }
@@ -262,6 +278,8 @@ async function loadPage(reset = false) {
 
 async function loadSummary() {
   const gen = ++summaryGen
+  summary.value = null
+  summaryUnavailable.value = false
   try {
     const { data } = await transactionsApi.summary(queryFilters.value)
     if (gen !== summaryGen) return
@@ -272,6 +290,12 @@ async function loadSummary() {
     summary.value = null
     summaryUnavailable.value = true
   }
+}
+
+async function refreshAfterMutation() {
+  const previous = [dateFrom.value, dateTo.value]
+  await initRange()
+  if (dateFrom.value === previous[0] && dateTo.value === previous[1]) await reload()
 }
 
 async function reload() {
@@ -303,7 +327,7 @@ onMounted(() => {
   initRange()
   observer = new IntersectionObserver(
     (entries) => {
-      if (entries[0]?.isIntersecting) loadPage(false)
+      if (entries[0]?.isIntersecting && !pageFailed.value) loadPage(false)
     },
     { rootMargin: '200px' },
   )
@@ -344,8 +368,8 @@ const totalCount = computed(() => summary.value?.count ?? 0)
         v-model:dateFrom="dateFrom"
         v-model:dateTo="dateTo"
         v-model:activePreset="activePreset"
-        :showGroupBy="false"
         :allRange="allRange"
+        :extra-filters="filterChips"
       >
         <template #middle>
           <label class="filter-field">
@@ -365,7 +389,7 @@ const totalCount = computed(() => summary.value?.count ?? 0)
         </template>
 
         <div ref="addBtn" data-onboarding="add-income-btn" :title="addButtonHint">
-          <BaseButton variant="primary" size="sm" :disabled="needsSetup" @click="openCreate">
+          <BaseButton variant="primary" size="sm" :disabled="!hasAccounts" @click="openCreate">
             + Add Income
           </BaseButton>
         </div>
@@ -410,14 +434,18 @@ const totalCount = computed(() => summary.value?.count ?? 0)
       </BaseStatCard>
 
       <BaseStatCard label="Entries">
-        <div class="stat-value">{{ summaryUnavailable ? '—' : totalCount }}</div>
+        <div class="stat-value">{{ summary ? totalCount : '—' }}</div>
         <div class="stat-foot">
           <span class="muted">{{ summaryUnavailable ? 'Count unavailable' : periodLabel }}</span>
         </div>
       </BaseStatCard>
     </div>
 
+    <BaseCard v-if="pageFailed" role="alert">
+      <div class="row-between"><span>Could not load income entries.</span><button class="btn btn--sm" @click="loadPage()">Retry</button></div>
+    </BaseCard>
     <BaseDataTable
+      v-if="!pageFailed || items.length"
       :table="table"
       :loading="loading && !items.length"
       :empty="!loading && !items.length"
@@ -486,6 +514,7 @@ const totalCount = computed(() => summary.value?.count ?? 0)
 
   <BaseModal
     :show="showModal"
+    :submitting="saving"
     :title="`${editing ? 'Edit' : 'New'} Income`"
     @close="showModal = false"
     @submit="save"
@@ -500,7 +529,7 @@ const totalCount = computed(() => summary.value?.count ?? 0)
         id="income-amount"
         v-model.number="form.amount"
         type="number"
-        step="0.01"
+        step="0.00000001"
         min="0"
         required
         :class="{ 'input-invalid': formErrors.amount && touchedFields.has('amount') }"
@@ -513,7 +542,7 @@ const totalCount = computed(() => summary.value?.count ?? 0)
     <div class="form-group">
       <label for="income-currency">Currency</label>
       <select id="income-currency" :value="form.currency_id" required @change="onCurrencyChange">
-        <option v-for="cur in currencies" :key="cur.id" :value="cur.id">
+        <option v-for="cur in accountCurrencies" :key="cur.id" :value="cur.id">
           {{ cur.code }} ({{ cur.symbol }})
         </option>
       </select>

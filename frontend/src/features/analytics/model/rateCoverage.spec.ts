@@ -62,35 +62,13 @@ describe('unpricedCurrencies', () => {
         },
         false,
       ),
-      true,
-      3,
     )
 
     expect(result).toEqual(['BTC', 'GBP'])
   })
 
   it('warns about nothing when conversion is fully covered', () => {
-    expect(unpricedCurrencies(coverage({ EUR: rate() }), true, 2)).toEqual([])
-  })
-
-  it('stays quiet for a single-currency user viewing one currency', () => {
-    const result = unpricedCurrencies(
-      coverage({ BTC: rate({ status: 'missing' }) }, false),
-      false,
-      1,
-    )
-
-    expect(result).toEqual([])
-  })
-
-  it('still warns a single-currency view when the user owns several', () => {
-    const result = unpricedCurrencies(
-      coverage({ BTC: rate({ status: 'missing' }) }, false),
-      false,
-      3,
-    )
-
-    expect(result).toEqual(['BTC'])
+    expect(unpricedCurrencies(coverage({ EUR: rate() }))).toEqual([])
   })
 })
 

@@ -23,8 +23,11 @@ export function useAuthForm() {
   const router = useRouter()
   const route = useRoute()
   const serverError = ref('')
+  const submitting = ref(false)
 
   async function submitAuthAction(action: () => Promise<void>, isRegister = false) {
+    if (submitting.value) return
+    submitting.value = true
     serverError.value = ''
     try {
       await action()
@@ -32,11 +35,13 @@ export function useAuthForm() {
       if (isRegister && !onboarding.completed) {
         onboarding.start()
       }
-      router.push(resolveRedirect(router, route.query.redirect))
+      await router.replace(resolveRedirect(router, route.query.redirect))
     } catch (e: unknown) {
       serverError.value = getErrorMessage(e)
+    } finally {
+      submitting.value = false
     }
   }
 
-  return { serverError, submitAuthAction }
+  return { serverError, submitting, submitAuthAction }
 }

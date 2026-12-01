@@ -16,6 +16,7 @@ import { PhX } from '@phosphor-icons/vue'
 withDefaults(defineProps<{
   title: string
   closeLabel?: string
+  doneDisabled?: boolean
 }>(), {
   closeLabel: 'Done',
 })
@@ -163,7 +164,7 @@ onBeforeUnmount(detach)
             <slot />
           </div>
           <div class="bottom-sheet-foot">
-            <button type="button" class="btn btn--primary bottom-sheet-done" @click="close">
+            <button type="button" class="btn btn--primary bottom-sheet-done" :disabled="doneDisabled" @click="close">
               {{ closeLabel }}
             </button>
           </div>

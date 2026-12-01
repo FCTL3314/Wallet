@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import * as echarts from 'echarts'
 import type { ForecastEntry } from '../../../api/analytics'

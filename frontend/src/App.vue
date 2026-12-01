@@ -6,6 +6,7 @@ import { useReferencesStore } from './stores/references'
 import { useThemeStore } from './stores/theme'
 import { useNotificationsStore } from './stores/notifications'
 import { useOnboardingStore } from './stores/onboarding'
+import { getErrorMessage } from './api/errors'
 import { PhCaretDown, PhGear, PhSignOut } from '@phosphor-icons/vue'
 import { NAV_ITEMS } from './router'
 import TheBottomNav from './components/TheBottomNav.vue'
@@ -23,12 +24,14 @@ const pageEyebrow = computed(() => (route.meta.eyebrow as string | undefined) ??
 const pageTitle = computed(() => (route.meta.title as string | undefined) ?? '')
 const notifications = useNotificationsStore()
 const onboarding = useOnboardingStore()
+const showAppShell = computed(() => auth.isAuthenticated && !route.meta.guest && !route.meta.public)
 
 const userEmail = computed(() => auth.user?.email ?? '')
 const userInitial = computed(() => userEmail.value.charAt(0).toUpperCase())
 const userName = computed(() => userEmail.value.split('@')[0])
 
 const menuOpen = ref(false)
+const loggingOut = ref(false)
 const menuRoot = useTemplateRef<HTMLElement>('menuRoot')
 const menuTrigger = useTemplateRef<HTMLButtonElement>('menuTrigger')
 const menuPanel = useTemplateRef<HTMLElement>('menuPanel')
@@ -36,21 +39,18 @@ const menuPanel = useTemplateRef<HTMLElement>('menuPanel')
 useThemeStore().init()
 
 onMounted(async () => {
-  if (auth.isAuthenticated) {
-    await auth.fetchUser()
-    if (auth.isAuthenticated) {
-      await refs.fetchAll()
-      if (refs.error) {
-        notifications.add({
-          type: 'error',
-          title: 'Failed to load data',
-          message: refs.error,
-          duration: 0,
-        })
-      }
-      checkOnboardingNotification()
-    }
+  await router.isReady()
+  if (!showAppShell.value) return
+  await refs.fetchAll()
+  if (refs.error) {
+    notifications.add({
+      type: 'error',
+      title: 'Failed to load data',
+      message: refs.error,
+      duration: 0,
+    })
   }
+  checkOnboardingNotification()
 })
 
 function checkOnboardingNotification() {
@@ -63,6 +63,7 @@ function checkOnboardingNotification() {
 
   sessionStorage.setItem('onboarding-notif-shown', '1')
   setTimeout(() => {
+    if (auth.user?.id !== user.id || onboarding.completed || onboarding.active) return
     notifications.add({
       type: 'info',
       title: 'Complete your setup',
@@ -136,10 +137,18 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onDocumentKeydown)
 })
 
-function logout() {
-  closeMenu()
-  auth.logout()
-  router.push('/login')
+async function logout() {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  try {
+    await auth.logout()
+    closeMenu()
+    await router.replace('/login')
+  } catch (error) {
+    notifications.add({ type: 'error', title: 'Could not log out', message: getErrorMessage(error) })
+  } finally {
+    loggingOut.value = false
+  }
 }
 </script>
 
@@ -148,7 +157,7 @@ function logout() {
   <OnboardingGuide />
   <AppNotifications />
 
-  <div v-if="auth.isAuthenticated" class="app-layout">
+  <div v-if="showAppShell" class="app-layout">
     <header class="app-header">
       <span class="header-brand">
         <span class="brand-mark">W</span>
@@ -207,25 +216,32 @@ function logout() {
               type="button"
               class="profile-menu-item profile-menu-item--danger"
               role="menuitem"
+              :disabled="loggingOut"
               @click="logout"
             >
               <PhSignOut weight="duotone" :size="16" />
-              Log out
+              {{ loggingOut ? 'Logging out…' : 'Log out' }}
             </button>
           </div>
         </Transition>
       </div>
     </header>
     <main class="main-content">
-      <PageHead v-if="pageTitle" :eyebrow="pageEyebrow" :title="pageTitle" />
-      <Transition name="page" mode="out-in">
-        <RouterView />
-      </Transition>
+      <RouterView v-slot="{ Component, route: page }">
+        <Transition name="page" mode="out-in">
+          <div v-if="Component" :key="page.path">
+            <PageHead v-if="pageTitle" :eyebrow="pageEyebrow" :title="pageTitle" />
+            <component :is="Component" />
+          </div>
+        </Transition>
+      </RouterView>
       <TheAppFooter />
     </main>
     <TheBottomNav />
   </div>
-  <Transition name="page" mode="out-in">
-    <RouterView v-if="!auth.isAuthenticated" />
-  </Transition>
+  <RouterView v-else-if="route.meta.guest || route.meta.public" v-slot="{ Component }">
+    <Transition name="page" mode="out-in">
+      <component :is="Component" />
+    </Transition>
+  </RouterView>
 </template>

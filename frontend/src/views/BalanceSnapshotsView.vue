@@ -5,13 +5,14 @@ import {
   analyticsApi,
   type BalanceByStorageEntry,
   type BalanceByStorageAccount,
-  type BalanceBreakdownItem,
   type GroupBy,
   type SnapshotTimelineEntry,
 } from '../api/analytics'
 import { useReferencesStore } from '../stores/references'
-import { fmtAmount, fmtMoney, fmtPeriod, fmtSignedMoney, localDateStr } from '../utils/format'
+import { fmtAmount, fmtMoney, fmtPeriod, fmtSignedMoney, fmtDate, localDateStr, parseDate } from '../utils/format'
 import { useCrudModal } from '../composables/useCrudModal'
+import { useAsync } from '../composables/useAsync'
+import { useCreateShortcut } from '../composables/useCreateShortcut'
 import { useDateRange } from '../composables/useDateRange'
 import BaseModal from '../components/BaseModal.vue'
 import BaseDataTable from '../components/BaseDataTable.vue'
@@ -31,11 +32,7 @@ const HINT_TOTAL_BALANCE =
 const refs = useReferencesStore()
 const { spawn } = useSuccessAnimation()
 const addBtnRef = useTemplateRef<HTMLElement>('addBtn')
-const storageData = ref<BalanceByStorageEntry[]>([])
-const timeline = ref<SnapshotTimelineEntry[]>([])
-const latestByAccount = ref<BalanceBreakdownItem[]>([])
-const currentTotals = ref<Record<string, number>>({})
-const loading = ref(false)
+const {data: balances, execute: loadBalances, error: balancesError} = useAsync(async () => (await analyticsApi.balanceBreakdown()).data)
 
 const allCurrencies = computed(() => {
   const seen = new Set<string>()
@@ -78,6 +75,7 @@ const {
   editing,
   removingId,
   touchedFields,
+  saving,
   form,
   openCreate: crudOpenCreate,
   openEdit,
@@ -106,13 +104,13 @@ const {
     await balanceSnapshotsApi.delete(id)
   },
   afterSave: async (isCreate) => {
-    await load()
+    await refreshAfterMutation()
     if (isCreate && addBtnRef.value) {
       const rect = addBtnRef.value.getBoundingClientRect()
       spawn({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
     }
   },
-  afterDelete: () => load(),
+  afterDelete: refreshAfterMutation,
 })
 
 const openTimelineDates = ref<Set<string>>(new Set())
@@ -135,7 +133,7 @@ function snapshotOf(entryDate: string, row: SnapshotTimelineEntry['rows'][number
 }
 
 function dateParts(d: string): { day: string; month: string; year: string } {
-  const dt = new Date(d)
+  const dt = parseDate(d)
   return {
     day: String(dt.getDate()),
     month: dt.toLocaleString('en-US', { month: 'short' }),
@@ -152,16 +150,12 @@ function accountCurrency(accountId: number): string {
 interface LocationCard {
   id: number
   name: string
-  accounts: { id: number; ccy: string; name: string; latest: number }[]
+  accounts: { id: number; ccy: string; name: string; latest: number | undefined }[]
 }
 
 const latestAmounts = computed(
-  () => new Map(latestByAccount.value.map((b) => [b.account_id, b.latest_snapshot_amount])),
+  () => new Map(balances.value?.accounts.map((b) => [b.account_id, b.latest_snapshot_amount])),
 )
-
-function latestAmountForAccount(accountId: number): number {
-  return latestAmounts.value.get(accountId) ?? 0
-}
 
 const locationCards = computed<LocationCard[]>(() =>
   refs.storageLocations.map((loc) => {
@@ -173,7 +167,7 @@ const locationCards = computed<LocationCard[]>(() =>
           id: a.id,
           ccy: cur?.code ?? '?',
           name: cur?.name ?? cur?.code ?? '?',
-          latest: latestAmountForAccount(a.id),
+          latest: latestAmounts.value.get(a.id),
         }
       })
     return { id: loc.id, name: loc.name, accounts }
@@ -230,19 +224,20 @@ const totalKpiCount = computed(() =>
 )
 
 const totalEntries = computed(() =>
-  Object.entries(currentTotals.value)
+  Object.entries(balances.value?.totals ?? {})
     .map(([code, amount]) => ({ code, amount }))
-    .sort((a, b) => b.amount - a.amount),
+    .sort((a, b) => a.code.localeCompare(b.code)),
 )
 
 function openCreate() {
+  if (!refs.storageAccounts.length) return
   crudOpenCreate()
-  form.value.amount = latestAmountForAccount(form.value.storage_account_id)
+  form.value.amount = latestAmounts.value.get(form.value.storage_account_id) ?? 0
 }
 
 watch(() => form.value.storage_account_id, (accountId) => {
   if (!editing.value) {
-    form.value.amount = latestAmountForAccount(accountId)
+    form.value.amount = latestAmounts.value.get(accountId) ?? 0
   }
 })
 
@@ -254,30 +249,29 @@ async function save() {
   await crudSave()
 }
 
-async function load() {
-  loading.value = true
-  try {
-    const [byStorage, snapshotTimeline, breakdown] = await Promise.all([
-      analyticsApi.balanceByStorage({
-        date_from: dateFrom.value, date_to: dateTo.value, group_by: groupBy.value,
-      }),
-      analyticsApi.snapshotTimeline({ date_from: dateFrom.value, date_to: dateTo.value }),
-      analyticsApi.balanceBreakdown(),
-    ])
-    storageData.value = byStorage.data
-    timeline.value = snapshotTimeline.data
-    latestByAccount.value = breakdown.data.accounts
-    currentTotals.value = breakdown.data.totals
-  } finally {
-    loading.value = false
-  }
+const {data: history, loading, error, execute: load} = useAsync(async () => {
+  const params = {date_from: dateFrom.value, date_to: dateTo.value, group_by: groupBy.value}
+  const [storage, timeline] = await Promise.all([
+    analyticsApi.balanceByStorage(params),
+    analyticsApi.snapshotTimeline({date_from: params.date_from, date_to: params.date_to}),
+  ])
+  return {storage: storage.data, timeline: timeline.data}
+})
+const storageData = computed(() => history.value?.storage ?? [])
+const timeline = computed(() => history.value?.timeline ?? [])
+
+async function refreshAfterMutation() {
+  const previous = [dateFrom.value, dateTo.value]
+  await Promise.all([loadBalances(), initRange()])
+  if (dateFrom.value === previous[0] && dateTo.value === previous[1]) await load()
 }
 
+useCreateShortcut(() => refs.loaded && !!balances.value, openCreate)
 onMounted(() => {
-  load()
+  loadBalances()
   initRange()
 })
-watch([dateFrom, dateTo, groupBy], load)
+watch([dateFrom, dateTo, groupBy], load, {immediate: true})
 </script>
 
 <template>
@@ -290,12 +284,22 @@ watch([dateFrom, dateTo, groupBy], load)
       v-model:activePreset="activePreset"
       :allRange="allRange"
     >
-      <div ref="addBtn" data-onboarding="add-snapshot-btn"><BaseButton variant="primary" size="sm" @click="openCreate">+ Add Snapshot</BaseButton></div>
+      <div ref="addBtn" data-onboarding="add-snapshot-btn"><BaseButton variant="primary" size="sm" :disabled="!refs.storageAccounts.length || !balances" @click="openCreate">+ Add Snapshot</BaseButton></div>
     </PeriodFilterBar>
   </BaseCard>
 
+  <BaseCard v-if="balancesError || error" role="alert">
+    <div class="row-between">
+      <span>{{ balancesError || error }}</span>
+      <button class="btn btn--sm" @click="refreshAfterMutation">Retry</button>
+    </div>
+  </BaseCard>
+  <p v-if="refs.loaded && !refs.storageAccounts.length" class="card">
+    Create a storage account to record a snapshot. <RouterLink to="/references?tab=accounts">Set up accounts</RouterLink>
+  </p>
+
   <div class="kpis">
-    <BaseStatCard label="Total balance" variant="profit" :hint="HINT_TOTAL_BALANCE">
+    <BaseStatCard label="Latest balance" :hint="HINT_TOTAL_BALANCE">
       <template v-if="!totalEntries.length">
         <div class="stat-value">—</div>
       </template>
@@ -318,8 +322,8 @@ watch([dateFrom, dateTo, groupBy], load)
       <div class="stat-foot"><span class="muted">{{ refs.storageAccounts.length }} accounts</span></div>
     </BaseStatCard>
     <BaseStatCard label="Snapshot sets">
-      <div class="stat-value">{{ distinctSnapshotDates }}</div>
-      <div class="stat-foot"><span class="muted">{{ totalKpiCount }} rows total</span></div>
+      <div class="stat-value">{{ history ? distinctSnapshotDates : '—' }}</div>
+      <div v-if="history" class="stat-foot"><span class="muted">{{ totalKpiCount }} rows total</span></div>
     </BaseStatCard>
   </div>
 
@@ -335,7 +339,7 @@ watch([dateFrom, dateTo, groupBy], load)
         <div v-if="!loc.accounts.length" class="muted location-empty">No accounts yet</div>
         <div v-for="acc in loc.accounts" :key="acc.id" class="row-between location-acc-row">
           <span class="muted">{{ acc.name }}</span>
-          <span class="num location-acc-val">{{ fmtMoney(acc.latest, acc.ccy) }}</span>
+          <span class="num location-acc-val">{{ acc.latest === undefined ? '—' : fmtMoney(acc.latest, acc.ccy) }}</span>
         </div>
       </div>
       <button
@@ -358,7 +362,7 @@ watch([dateFrom, dateTo, groupBy], load)
     </button>
   </div>
 
-  <BaseDataTable title="Balances by Storage" :loading="loading" :empty="!storageData.length" empty-message="No balance data for selected period.">
+  <BaseDataTable v-if="!error" :title="`Balances by storage · closing ${groupBy} balances`" :loading="loading" :empty="!storageData.length" empty-message="No balance data for selected period.">
     <template #head>
       <tr>
         <th>Period</th>
@@ -398,7 +402,7 @@ watch([dateFrom, dateTo, groupBy], load)
         class="snap-set"
         :class="{ 'snap-set--open': openTimelineDates.has(set.date) }"
       >
-        <button class="snap-head" @click="toggleTimelineDate(set.date)">
+        <button class="snap-head" :aria-expanded="openTimelineDates.has(set.date)" @click="toggleTimelineDate(set.date)">
           <span class="snap-rail">
             <span class="snap-dot" />
             <span v-if="i < timeline.length - 1" class="snap-line" />
@@ -425,7 +429,7 @@ watch([dateFrom, dateTo, groupBy], load)
                 </span>
               </GrowthBadge>
               <span v-if="c.opening_capital" class="muted snap-opening">
-                +{{ fmtMoney(c.opening_capital, c.code) }} opening
+                {{ fmtSignedMoney(c.opening_capital, c.code) }} opening
               </span>
             </div>
           </div>
@@ -454,7 +458,7 @@ watch([dateFrom, dateTo, groupBy], load)
                 <div class="snap-cell-amt">
                   <span class="num">{{ fmtMoney(r.amount, r.currency) }}</span>
                   <span v-if="r.snapshot_id === null" class="muted snap-cell-since">
-                    unchanged since {{ dateParts(r.since).day }} {{ dateParts(r.since).month }}
+                    unchanged since {{ fmtDate(r.since) }}
                   </span>
                   <span v-else-if="r.is_opening_capital" class="muted snap-cell-since">
                     first tracked here
@@ -483,6 +487,7 @@ watch([dateFrom, dateTo, groupBy], load)
 
   <BaseModal
     :show="showNewAccountDialog"
+    :submit-disabled="!newAccountCurrencyId"
     :title="`New account in ${newAccountLocationName}`"
     @close="showNewAccountDialog = false"
     @submit="createAccount"
@@ -505,23 +510,23 @@ watch([dateFrom, dateTo, groupBy], load)
     </div>
   </BaseModal>
 
-  <BaseModal :show="showModal" :title="`${editing ? 'Edit' : 'New'} Balance Snapshot`" @close="showModal = false" @submit="save">
+  <BaseModal :show="showModal" :submitting="saving" :title="`${editing ? 'Edit' : 'New'} Balance Snapshot`" @close="showModal = false" @submit="save">
     <div class="form-group">
-      <label>Account</label>
-      <select v-model.number="form.storage_account_id" required>
+      <label for="snapshot-storage_account_id">Account</label>
+      <select id="snapshot-storage_account_id" v-model.number="form.storage_account_id" required>
         <option v-for="acc in refs.storageAccounts" :key="acc.id" :value="acc.id">
           {{ refs.storageAccountLabel(acc) }}
         </option>
       </select>
     </div>
     <div class="form-group">
-      <label>Date</label>
-      <input v-model="form.date" type="date" required />
+      <label for="snapshot-date">Date</label>
+      <input id="snapshot-date" v-model="form.date" type="date" required />
     </div>
     <div class="form-group">
-      <label>{{ amountFieldLabel }}</label>
+      <label for="snapshot-amount">{{ amountFieldLabel }}</label>
       <input
-        v-model.number="form.amount"
+        id="snapshot-amount" v-model.number="form.amount"
         type="number"
         step="any"
         required

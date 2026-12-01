@@ -43,6 +43,11 @@ const options: { key: ThemeMode; label: string; icon: Component }[] = [
   gap: 6px;
 }
 
+@media (max-width: 640px) {
+  .theme-toggle { align-items: stretch; width: 100%; }
+  .segmented button { flex: 1; padding-inline: 5px; }
+}
+
 .theme-toggle-hint {
   font-size: 12px;
   color: var(--ink-3);

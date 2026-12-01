@@ -69,6 +69,14 @@ describe('buildForecastChartInput', () => {
     expect(input.bandHeight).toEqual([null, null, 0, 20, 20])
   })
 
+  it('starts the projection without inventing a last measured point', () => {
+    const input = buildForecastChartInput(labels, [10, 20, null], ahead, points)
+    expect(input.actual).toEqual([10, 20, null, null, null])
+    expect(input.projected).toEqual([null, null, null, 40, 50])
+    expect(input.bandFloor[2]).toBeNull()
+    expect(input.bandHeight[2]).toBeNull()
+  })
+
   it('marks the boundary at the last actual period', () => {
     expect(buildForecastChartInput(labels, values, ahead, points).boundary).toBe('Aug')
   })

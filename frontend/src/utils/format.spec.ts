@@ -6,6 +6,7 @@ import {
   fmtDateTime,
   fmtMoney,
   fmtPeriod,
+  fmtRate,
   fmtSignedMoney,
   localDateStr,
 } from './format'
@@ -56,6 +57,17 @@ describe('fmtCompactMoney', () => {
   it('abbreviates the amount but keeps the currency', () => {
     expect(fmtCompactMoney(1_250_000, 'USD')).toBe('USD 1.3M')
   })
+
+  it('distinguishes small balance increments on chart axes', () => {
+    expect(fmtCompactMoney(0.00005, 'BTC')).toBe('BTC 0.00005')
+  })
+})
+
+describe('fmtRate', () => {
+  it('shows exchange quotes down to the smallest precision stored by the API', () => {
+    expect(fmtRate(0.000000000001)).toBe('0.000000000001')
+    expect(fmtRate(1.012345678901)).toBe('1.012345678901')
+  })
 })
 
 describe('fmtPeriod', () => {
@@ -85,6 +97,10 @@ describe('localDateStr', () => {
 })
 
 describe('fmtDate', () => {
+  it('preserves the calendar date of a snapshot', () => {
+    expect(fmtDate('2026-01-01')).toBe('Jan 1, 2026')
+  })
+
   it('renders an ISO timestamp as a readable day', () => {
     expect(fmtDate('2026-09-02T14:32:00Z')).toMatch(/Sep 2, 2026/)
   })

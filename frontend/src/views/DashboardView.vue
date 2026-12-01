@@ -4,20 +4,17 @@ import {RouterLink} from 'vue-router'
 import {useThemeStore} from '../stores/theme'
 import {
   analyticsApi,
-  type BalanceBreakdownItem,
-  type Forecast,
   type GroupBy,
-  type IncomeBySourceEntry,
-  type RateCoverage,
-  type SummaryStats
 } from '../api/analytics'
 import {useReferencesStore} from '../stores/references'
 import {storeToRefs} from 'pinia'
-import {fmtAmount, fmtMoney, fmtPeriod, fmtSignedMoney, localDateStr} from '../utils/format'
+import {fmtAmount, fmtDate, fmtMoney, fmtPeriod, fmtRate, fmtSignedMoney, localDateStr} from '../utils/format'
 import {buildDonutChartOption, buildForecastSeries, buildLineChartOption, DONUT_COLORS} from '../utils/charts'
+import {useAsync} from '../composables/useAsync'
 import {useDateRange} from '../composables/useDateRange'
 import {useNarrowViewport} from '../composables/useNarrowViewport'
 import {useConversionTarget} from '../composables/useConversionTarget'
+import {summaryMetrics} from '../features/analytics/model/periodMetrics'
 import {heroDigits, heroGrowth, heroTotal} from '../features/analytics/model/hero'
 import {ratesAsOf, unpricedCurrencies} from '../features/analytics/model/rateCoverage'
 import {
@@ -42,7 +39,7 @@ import VChart from 'vue-echarts'
 import {use} from 'echarts/core'
 import {CanvasRenderer} from 'echarts/renderers'
 import {LineChart, PieChart} from 'echarts/charts'
-import {GridComponent, LegendComponent, TooltipComponent} from 'echarts/components'
+import {GridComponent, LegendComponent, MarkLineComponent, TooltipComponent} from 'echarts/components'
 import BaseCard from '../components/BaseCard.vue'
 import BaseDataTable from '../components/BaseDataTable.vue'
 import BaseStatCard from '../components/BaseStatCard.vue'
@@ -50,7 +47,6 @@ import PeriodFilterBar from '../components/PeriodFilterBar.vue'
 import RateBadge from '../components/RateBadge.vue'
 import GrowthBadge from '../components/GrowthBadge.vue'
 import PeriodBreakdown from '../components/PeriodBreakdown.vue'
-import type {SummaryEntry} from '../types/index'
 import {
   PhArrowsClockwise,
   PhCaretDown,
@@ -61,7 +57,7 @@ import {
   PhWarning,
 } from '@phosphor-icons/vue'
 
-use([CanvasRenderer, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent])
+use([CanvasRenderer, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent])
 
 const HINT_AVG_INCOME =
     'Average income per period, across the periods where profit could be measured. Income is the sum of the income transactions you recorded.'
@@ -74,7 +70,7 @@ const HINT_COL_PROFIT =
 const HINT_COL_EXPENSE =
     'Income minus profit for the period: the money that came in but did not end up in your balances. It is derived from the two columns to the left, never entered by hand, and never goes below zero.'
 const HINT_UNMEASURED =
-    'No new snapshot in this period, so the balance was only carried forward. Profit is unknown rather than zero, and this period is left out of the averages.'
+    'No previously tracked account was measured again in this period. Profit and expense are unavailable, and the period is excluded from the averages.'
 const HINT_OPENING =
     'Opening balance of an account tracked for the first time in this period. It is money you already had, so it is not counted as profit.'
 
@@ -94,80 +90,63 @@ const themeStore = useThemeStore()
 const isDark = computed(() => themeStore.mode === 'dark')
 
 const groupBy = ref<GroupBy>('month')
-const periods = ref<SummaryEntry[]>([])
-const stats = ref<SummaryStats | null>(null)
-const rateCoverage = ref<RateCoverage | null>(null)
-const sourceData = ref<IncomeBySourceEntry[]>([])
-const forecast = ref<Forecast | null>(null)
 const forecastHorizon = ref(clampHorizon(Number(localStorage.getItem(FORECAST_STORAGE_KEY)) || 0, 'month'))
 
 const forecastAvailable = computed(() => {
   const today = localDateStr()
   return dateFrom.value <= today && today <= dateTo.value
 })
-const donutTotals = ref<Record<string, number>>({})
-const donutTotal = ref(0)
-const loading = ref(false)
 const selectedCurrencyId = ref<number | 'all'>('all')
 const {convertTo: convertToCurrency} = useConversionTarget()
 
 const isAllMode = computed(() => selectedCurrencyId.value === 'all')
 
-const {dateFrom, dateTo, activePreset, allRange, initRange} = useDateRange('YTD')
+const {dateFrom, dateTo, activePreset, allRange, initRange, rangeLoaded} = useDateRange('YTD')
 
-const breakdown = ref<BalanceBreakdownItem[]>([])
-const breakdownLoaded = ref(false)
+const {data: latestBalances, execute: loadBreakdown} = useAsync(async () => (await analyticsApi.balanceBreakdown()).data.accounts)
+const breakdown = computed(() => latestBalances.value ?? [])
+const visibleAccounts = computed(() => breakdown.value.filter(item => isAllMode.value || item.currency === displayCurrencyCode.value))
 const showBreakdown = ref(false)
 const hoveredPeriod = ref<string | null>(null)
 
-async function loadBreakdown() {
-  try {
-    const {data: bd} = await analyticsApi.balanceBreakdown()
-    breakdown.value = bd.accounts
-  } finally {
-    breakdownLoaded.value = true
+const {data: report, loading, error, execute: load} = useAsync(async () => {
+  const params = {
+    date_from: dateFrom.value,
+    date_to: dateTo.value,
+    group_by: groupBy.value,
+    currency_id: isAllMode.value ? undefined : (selectedCurrencyId.value as number),
+    convert_to: isAllMode.value && convertToCurrency.value ? convertToCurrency.value : undefined,
+    forecast: forecastAvailable.value ? forecastHorizon.value : undefined,
   }
-}
+  const [summaryRes, sourceRes] = await Promise.all([
+    analyticsApi.summary(params),
+    analyticsApi.incomeBySource(params),
+  ])
+  return {summary: summaryRes.data, sources: sourceRes.data}
+}, {keepPreviousData: true})
 
-async function load() {
-  loading.value = true
-  try {
-    const params = {
-      date_from: dateFrom.value,
-      date_to: dateTo.value,
-      group_by: groupBy.value,
-      currency_id: isAllMode.value ? undefined : (selectedCurrencyId.value as number),
-      convert_to: isAllMode.value && convertToCurrency.value ? convertToCurrency.value : undefined,
-      forecast: forecastAvailable.value ? forecastHorizon.value : undefined,
-    }
-    const [summaryRes, sourceRes] = await Promise.all([
-      analyticsApi.summary(params),
-      analyticsApi.incomeBySource(params),
-    ])
-    periods.value = summaryRes.data.periods
-    stats.value = summaryRes.data.stats
-    rateCoverage.value = summaryRes.data.rate_coverage ?? null
-    forecast.value = summaryRes.data.forecast ?? null
-    sourceData.value = sourceRes.data.periods
-    donutTotals.value = sourceRes.data.totals
-    donutTotal.value = sourceRes.data.total
-  } finally {
-    loading.value = false
-  }
-}
+const periods = computed(() => report.value?.summary.periods ?? [])
+const stats = computed(() => report.value?.summary.stats)
+const rateCoverage = computed(() => report.value?.summary.rate_coverage ?? null)
+const forecast = computed(() => loading.value ? null : report.value?.summary.forecast)
+const sourceData = computed(() => report.value?.sources.periods ?? [])
+const donutTotals = computed(() => report.value?.sources.totals ?? {})
+const donutTotal = computed(() => report.value?.sources.total ?? 0)
 
 const {isNarrow} = useNarrowViewport()
+const {isNarrow: reduceMotion} = useNarrowViewport('(prefers-reduced-motion: reduce)')
 
-watch(refsLoaded, (isLoaded) => {
-  if (isLoaded) load()
+const reportFilters = computed(() => [refsLoaded.value, dateFrom.value, dateTo.value, groupBy.value, selectedCurrencyId.value, convertToCurrency.value])
+
+watch([reportFilters, forecastHorizon], ([filters], [previousFilters]) => {
+  if (filters !== previousFilters) report.value = null
+  if (refsLoaded.value) load()
 }, {immediate: true})
 
 onMounted(() => {
   loadBreakdown()
   initRange()
 })
-
-watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency, forecastHorizon], load)
 
 watch(groupBy, (grouping) => {
   forecastHorizon.value = clampHorizon(forecastHorizon.value, grouping)
@@ -185,10 +164,12 @@ const coversOpenPeriod = computed(() =>
     periods.value.some((entry) => projected.value.has(entry.period)),
 )
 
-const hasAverages = computed(() => (stats.value?.accountable_period_count ?? 0) > 0)
-const avgIncome = computed(() => stats.value?.avg_income ?? 0)
-const avgProfit = computed(() => stats.value?.avg_profit ?? 0)
-const avgExpense = computed(() => stats.value?.avg_expense ?? 0)
+const sourceByPeriod = computed(() => sourcesByPeriod(sourceData.value))
+const summaryRows = computed(() => summaryMetrics(periods.value, sourceByPeriod.value))
+const lastSummary = computed(() => summaryRows.value[summaryRows.value.length - 1])
+const avgIncome = computed(() => lastSummary.value?.avgIncome ?? null)
+const avgProfit = computed(() => lastSummary.value?.avgProfit ?? null)
+const avgExpense = computed(() => lastSummary.value?.avgExpense ?? null)
 
 const balanceGrowth = computed(() => stats.value?.balance_growth ?? null)
 const balanceGrowthConverted = computed(() => stats.value?.balance_growth_converted ?? null)
@@ -202,8 +183,10 @@ const rateAsOf = computed(() => ratesAsOf(rateCoverage.value))
 const showRateBadge = computed(() => isAllMode.value && hasMultipleCurrencies.value && rateAsOf.value !== null)
 
 const missingCurrencies = computed(() =>
-    unpricedCurrencies(rateCoverage.value, isAllMode.value, currencies.value.length),
+    isConverted.value ? unpricedCurrencies(rateCoverage.value) : [],
 )
+
+const missingPeriodRates = computed(() => [...new Set(periods.value.flatMap(entry => entry.conversion_missing ?? []))])
 
 const displayCurrencyCode = computed(() => {
   if (isAllMode.value) return convertToCurrency.value
@@ -220,10 +203,7 @@ const heroTotalRaw = computed(() =>
 
 const heroMissingRates = computed<string[]>(() => lastEntry.value?.conversion_missing ?? [])
 
-const heroParts = computed(() => heroDigits(heroTotalRaw.value))
-const heroSign = computed(() => heroParts.value.sign)
-const heroWhole = computed(() => heroParts.value.whole)
-const heroCents = computed(() => heroParts.value.cents)
+const heroParts = computed(() => heroTotalRaw.value === null ? null : heroDigits(heroTotalRaw.value))
 const heroCcy = computed(() => displayCurrencyCode.value || '')
 
 const heroGrowthStat = computed(() =>
@@ -247,38 +227,39 @@ const hasIncomeRecorded = computed(() => periods.value.some((e) => e.income > 0)
 const hasBalanceRecorded = computed(() => breakdown.value.length > 0)
 
 const isEmptyDashboard = computed(
-    () => !loading.value && breakdownLoaded.value && !hasIncomeRecorded.value && !hasBalanceRecorded.value,
+    () => !!report.value && !!latestBalances.value && rangeLoaded.value && !allRange.value && !hasIncomeRecorded.value && !hasBalanceRecorded.value,
 )
 
 const setupSteps = computed<SetupStep[]>(() => [
   {
     title: 'Create a storage account',
     description: 'A storage location (a bank, a wallet, cash) plus the currency you keep there.',
-    to: '/references',
+    to: '/references?tab=accounts',
     cta: 'Open references',
     done: refs.storageAccounts.length > 0,
   },
   {
     title: 'Record your income',
     description: 'Every payment you receive, tagged with the source it came from.',
-    to: '/transactions',
+    to: '/transactions?create=1',
     cta: 'Add income',
     done: hasIncomeRecorded.value,
   },
   {
     title: 'Take your first balance snapshot',
-    description: 'What each account actually holds today. Profit is the change between snapshots, so nothing is charted until there is one.',
-    to: '/balance-snapshots',
+    description: 'Record what each account holds. The next snapshot lets Wallet measure how much the balance changed.',
+    to: '/balance-snapshots?create=1',
     cta: 'Add snapshot',
     done: hasBalanceRecorded.value,
   },
 ])
 
-const showOverview = computed(() => periods.value.length > 0 && !isEmptyDashboard.value)
+const hasPeriodData = computed(() => periods.value.some(entry =>
+    Object.keys(entry.balances).length > 0 || entry.income !== 0 || entry.conversion_missing?.length,
+))
+const showOverview = computed(() => hasPeriodData.value && !isEmptyDashboard.value)
 
 const selectedTrend = ref<TrendKey>('balance')
-
-const sourceByPeriod = computed(() => sourcesByPeriod(sourceData.value))
 
 const breakdownRows = computed(() =>
     trendBreakdown(chartEntries.value, selectedTrend.value, sourceByPeriod.value),
@@ -301,8 +282,10 @@ const actualSeries = computed(() => {
   if (key === 'balance') {
     return balanceSeries(chartEntries.value, displayCurrencyCode.value, isAllMode.value)
   }
-  return trendSeries(chartEntries.value, key)
+  return trendSeries(chartEntries.value, key, sourceByPeriod.value)
 })
+
+const hasTrendValues = computed(() => actualSeries.value.some(value => value !== null) || forecastEntries.value.length > 0)
 
 const chartInput = computed(() =>
     buildForecastChartInput(
@@ -326,10 +309,10 @@ const forecastSeries = computed(() => {
 })
 
 const forecastNote = computed(() => {
-  if (!forecastHorizon.value || !forecastAvailable.value) return ''
+  if (loading.value || !forecastHorizon.value || !forecastAvailable.value) return ''
   const data = forecast.value
   if (!data) {
-    return 'Not enough history to project — three completed periods with a balance snapshot are the minimum.'
+    return 'A forecast needs at least three completed periods with repeat balance measurements.'
   }
   const method = data.method === 'trend'
       ? 'a damped trend'
@@ -337,7 +320,11 @@ const forecastNote = computed(() => {
   const open = coversOpenPeriod.value
       ? ' The period still running is projected too — what it has recorded so far is not final.'
       : ''
-  return `Dashed: projected with ${method} from ${data.history_points.profit} measured periods. The shaded band is the likely range.${open}`
+  const {income, profit} = data.history_points
+  const basis = selectedTrend.value === 'income' ? `${income} income periods`
+      : selectedTrend.value === 'expense' ? `${income} income periods and ${profit} measured profit periods`
+      : `${profit} measured profit periods`
+  return `The dashed line projects ${method} from ${basis}. The shaded band shows the estimated range.${open}`
 })
 
 const baseLineOption = computed(() => {
@@ -351,7 +338,7 @@ const baseLineOption = computed(() => {
       style.borderColor,
       style.backgroundColor,
       displayCurrencyCode.value,
-      key === 'balance' ? () => {} : highlightPeriod,
+      highlightPeriod,
       isDark.value,
       key === 'balance' ? undefined : breakdownRows.value,
       forecastSeries.value,
@@ -367,7 +354,7 @@ const xLabelInterval = computed(() => {
 })
 
 const lineOption = computed(() => {
-  const base = baseLineOption.value
+  const base = {...baseLineOption.value, animation: !reduceMotion.value}
   if (!isNarrow.value) return base
   return {
     ...base,
@@ -397,20 +384,21 @@ const lineOption = computed(() => {
 
 const donutStats = computed(() => ({
   entries: Object.entries(donutTotals.value)
-      .map(([name, amount], i) => ({name, amount, color: DONUT_COLORS[i] ?? '#ccc'}))
+      .map(([name, amount], i) => ({name, amount, color: DONUT_COLORS[i % DONUT_COLORS.length]!}))
       .sort((a, b) => b.amount - a.amount),
   total: donutTotal.value,
 }))
 
 const donutOption = computed(() => {
-  const labels = Object.keys(donutTotals.value)
-  return buildDonutChartOption(
-      labels,
-      labels.map((l) => donutTotals.value[l] ?? 0),
-      DONUT_COLORS.slice(0, labels.length),
+  const entries = donutStats.value.entries
+  const option = buildDonutChartOption(
+      entries.map(item => item.name),
+      entries.map(item => item.amount),
+      entries.map(item => item.color),
       displayCurrencyCode.value,
       isDark.value,
   )
+  return {...option, animation: !reduceMotion.value}
 })
 
 const showRateDetails = ref(false)
@@ -441,14 +429,16 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
           v-model:groupBy="groupBy"
           v-model:activePreset="activePreset"
           :allRange="allRange"
+          :extra-filters="[isConverted ? `All → ${convertToCurrency}` : displayCurrencyCode || 'All']"
       >
         <template #middle>
           <span class="label">Currency</span>
-          <div class="segmented">
-            <button :class="{ on: selectedCurrencyId === 'all' }" @click="selectedCurrencyId = 'all'">All</button>
+          <div class="segmented" role="group" aria-label="Currency">
+            <button :aria-pressed="selectedCurrencyId === 'all'" :class="{ on: selectedCurrencyId === 'all' }" @click="selectedCurrencyId = 'all'">All</button>
             <button
                 v-for="cur in currencies"
                 :key="cur.id"
+                :aria-pressed="selectedCurrencyId === cur.id"
                 :class="{ on: selectedCurrencyId === cur.id }"
                 @click="selectedCurrencyId = cur.id"
             >{{ cur.code }}
@@ -461,7 +451,8 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
               <button
                   v-for="cur in currencies"
                   :key="cur.code"
-                  :class="{ on: convertToCurrency === cur.code }"
+                  :aria-pressed="convertToCurrency === cur.code"
+                :class="{ on: convertToCurrency === cur.code }"
                   @click="convertToCurrency = cur.code"
               >{{ cur.code }}
               </button>
@@ -469,15 +460,28 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
           </template>
         </template>
       </PeriodFilterBar>
+      <p v-if="activePreset === 'custom'" class="muted filter-note">
+        Dashboard figures include each full calendar {{ groupBy }} that overlaps this range.
+      </p>
     </BaseCard>
 
-    <BaseCard v-if="missingCurrencies.length" class="warning-card">
+    <BaseCard v-if="missingPeriodRates.length || missingCurrencies.length" class="warning-card">
       <div class="row warning-row">
         <PhWarning :size="18" weight="fill" class="warning-icon"/>
-        <span>
+        <span v-if="missingPeriodRates.length">
+          Historical rates are missing for <strong>{{ missingPeriodRates.join(', ') }}</strong>. Converted figures in the marked periods, averages and forecasts may be incomplete.
+        </span>
+        <span v-else>
           Rates missing or stale for <strong>{{ missingCurrencies.join(', ') }}</strong> — converted totals may be inaccurate.
         </span>
-        <RouterLink to="/references" class="warning-link">Set manual rate</RouterLink>
+        <RouterLink :to="{ path: '/references', query: { openRates: refs.currencyByCode(missingPeriodRates[0] ?? missingCurrencies[0] ?? '')?.id } }" class="warning-link">Set manual rate</RouterLink>
+      </div>
+    </BaseCard>
+
+    <BaseCard v-if="error || refs.error" role="alert">
+      <div class="row-between">
+        <span>{{ error || refs.error }}</span>
+        <button class="btn btn--sm" @click="refs.error ? refs.fetchAll() : load()">Retry</button>
       </div>
     </BaseCard>
 
@@ -486,9 +490,8 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
         <div class="label">Getting started</div>
         <h2 class="gs-title">Nothing to chart yet</h2>
         <p class="muted gs-lead">
-          Wallet reads profit as the change in what you hold, not as income minus receipts. That takes
-          three things — an account to hold money, the income you received, and a snapshot of the real
-          balance. Once all three exist, every card on this page fills in.
+          Start with a storage account. Record income to see where it comes from, and take balance
+          snapshots to track what you hold and how it changes.
         </p>
       </div>
       <ol class="gs-steps">
@@ -517,8 +520,8 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
     <div v-if="showOverview" class="card hero">
       <div class="hero-main">
         <div class="hero-label">
-          <span class="label">Total balance</span>
-          <GrowthBadge v-if="heroGrowthStat" :delta="heroGrowthStat.delta">
+          <span class="label">Closing balance</span>
+          <GrowthBadge v-if="heroParts && heroGrowthStat" :delta="heroGrowthStat.delta">
             <span v-if="heroGrowthStat.pct !== null">
               {{ heroGrowthStat.pct >= 0 ? '+' : '' }}{{ heroGrowthStat.pct.toFixed(1) }}%
             </span>
@@ -526,12 +529,12 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
               {{ fmtSignedMoney(heroGrowthStat.delta, heroCcy) }}
             </span>
           </GrowthBadge>
-          <RateBadge v-if="showRateBadge" :as-of="rateAsOf"/>
+          <RateBadge v-if="showRateBadge" :as-of="rateAsOf" :stale="!!missingCurrencies.length"/>
         </div>
         <div class="hero-number">
           <span class="ccy">{{ heroCcy }}</span>
-          <span>{{ heroSign }}{{ heroWhole.toLocaleString('en-US') }}</span>
-          <span class="cents">.{{ heroCents }}</span>
+          <span v-if="heroParts" class="hero-digits">{{ heroParts.sign }}{{ heroParts.whole }}<span class="cents">.{{ heroParts.cents }}</span></span>
+          <span v-else class="muted" aria-label="Balance unavailable">—</span>
         </div>
         <div v-if="showBalanceSplit" class="hero-foot">
           <span
@@ -541,14 +544,14 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
           >{{ fmtMoney(val, String(cur)) }}</span>
         </div>
         <p v-if="heroMissingRates.length" class="muted hero-incomplete">
-          Excludes {{ heroMissingRates.join(', ') }} — no exchange rate available, so this total is
-          lower than what you actually hold.
+          Missing exchange rates for {{ heroMissingRates.join(', ') }}. Converted figures for this period may be incomplete.
         </p>
         <div class="hero-actions row">
-          <RouterLink to="/transactions" class="btn btn--primary">+ Add transaction</RouterLink>
-          <RouterLink to="/balance-snapshots" class="btn">+ New snapshot</RouterLink>
+          <RouterLink to="/transactions?create=1" class="btn btn--primary">+ Add income</RouterLink>
+          <RouterLink to="/balance-snapshots?create=1" class="btn">+ New snapshot</RouterLink>
           <button
-              v-if="breakdown.length"
+              v-if="visibleAccounts.length"
+              :aria-expanded="showBreakdown"
               class="btn btn--ghost"
               @click="showBreakdown = !showBreakdown"
           >
@@ -557,52 +560,54 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
                 weight="bold"
                 :class="['accounts-caret', { 'accounts-caret--open': showBreakdown }]"
             />
-            Accounts
+            Latest snapshots
           </button>
         </div>
-        <div v-if="showBreakdown" class="hero-breakdown">
-          <div v-for="item in breakdown" :key="item.account_id" class="hero-breakdown-row">
+        <div v-if="showBreakdown && visibleAccounts.length" class="hero-breakdown">
+          <div v-for="item in visibleAccounts" :key="item.account_id" class="hero-breakdown-row">
             <PhWallet :size="13" weight="duotone"/>
             <span class="muted hero-breakdown-label">{{ item.account_label }}</span>
             <span class="num hero-breakdown-amt">{{ fmtMoney(item.latest_snapshot_amount, item.currency) }}</span>
-            <span class="muted hero-breakdown-date">{{ item.latest_snapshot_date }}</span>
+            <span class="muted hero-breakdown-date">{{ fmtDate(item.latest_snapshot_date) }}</span>
           </div>
         </div>
       </div>
       <div class="hero-side">
         <BaseStatCard flat variant="income" label="Avg income / period" :hint="HINT_AVG_INCOME">
           <div class="stat-value">
-            <template v-if="hasAverages">
+            <template v-if="avgIncome !== null">
               <span class="stat-currency">{{ heroCcy }}</span>{{ fmtAmount(avgIncome) }}
             </template>
             <span v-else class="muted">—</span>
           </div>
-          <div v-if="incomeGrowth" class="stat-foot">
+          <div v-if="incomeGrowth && avgIncome !== null" class="stat-foot">
             <GrowthBadge :delta="incomeGrowth.delta">
-              <span v-if="incomeGrowth.pct !== null">{{ Math.abs(incomeGrowth.pct).toFixed(1) }}%</span>
+              <span v-if="incomeGrowth.pct !== null">{{ incomeGrowth.pct.toFixed(1) }}%</span>
+              <span v-else>{{ fmtSignedMoney(incomeGrowth.delta, heroCcy) }}</span>
             </GrowthBadge>
           </div>
         </BaseStatCard>
         <hr class="divider"/>
         <BaseStatCard flat variant="expense" label="Avg expense / period" :hint="HINT_AVG_EXPENSE">
           <div class="stat-value">
-            <template v-if="hasAverages">
+            <template v-if="avgExpense !== null">
               <span class="stat-currency">{{ heroCcy }}</span>{{ fmtAmount(avgExpense) }}
             </template>
             <span v-else class="muted">—</span>
           </div>
         </BaseStatCard>
         <hr class="divider"/>
-        <BaseStatCard flat variant="profit" label="Avg profit / period" :hint="HINT_AVG_PROFIT">
+        <BaseStatCard flat :variant="avgProfit ? (avgProfit < 0 ? 'expense' : 'income') : undefined" label="Avg profit / period" :hint="HINT_AVG_PROFIT">
           <div class="stat-value">
-            <template v-if="hasAverages">
+            <template v-if="avgProfit !== null">
               <span class="stat-currency">{{ heroCcy }}</span>{{ fmtAmount(avgProfit) }}
             </template>
             <span v-else class="muted">—</span>
           </div>
-          <div v-if="profitGrowth" class="stat-foot">
+          <div v-if="profitGrowth && avgProfit !== null" class="stat-foot">
             <GrowthBadge :delta="profitGrowth.delta">
-              <span v-if="profitGrowth.pct !== null">{{ Math.abs(profitGrowth.pct).toFixed(1) }}%</span>
+              <span v-if="profitGrowth.pct !== null">{{ profitGrowth.pct.toFixed(1) }}%</span>
+              <span v-else>{{ fmtSignedMoney(profitGrowth.delta, heroCcy) }}</span>
             </GrowthBadge>
           </div>
         </BaseStatCard>
@@ -623,6 +628,7 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
             <button
                 v-for="t in TREND_OPTIONS"
                 :key="t.key"
+                :aria-pressed="selectedTrend === t.key"
                 :class="{ on: selectedTrend === t.key }"
                 @click="selectedTrend = t.key"
             >{{ t.label }}
@@ -631,6 +637,7 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
           <span v-if="forecastAvailable" class="label">Forecast</span>
           <div v-if="forecastAvailable" class="segmented segmented--mini" role="group" aria-label="Forecast horizon">
             <button
+                :aria-pressed="forecastHorizon === 0"
                 :class="{ on: forecastHorizon === 0 }"
                 @click="forecastHorizon = 0"
             >Off
@@ -638,6 +645,7 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
             <button
                 v-for="horizon in horizonsFor(groupBy)"
                 :key="horizon"
+                :aria-pressed="forecastHorizon === horizon"
                 :class="{ on: forecastHorizon === horizon }"
                 @click="forecastHorizon = horizon"
             >{{ horizonLabel(horizon, groupBy) }}
@@ -645,11 +653,12 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
           </div>
         </div>
       </div>
-      <v-chart :option="lineOption" :style="{ height: trendChartHeight }" autoresize @globalout="hoveredPeriod = null"/>
+      <v-chart v-if="hasTrendValues" :update-options="{ replaceMerge: ['series'] }" :option="lineOption" :style="{ height: trendChartHeight }" autoresize @globalout="hoveredPeriod = null"/>
+      <p v-else class="trend-empty muted">No measurements for this trend in the selected periods.</p>
       <p v-if="forecastNote" class="forecast-note muted">{{ forecastNote }}</p>
     </BaseCard>
 
-    <BaseCard v-if="Object.keys(donutTotals).length"
+    <BaseCard v-if="donutTotal > 0"
               :title="isConverted ? `Income by source · ≈${convertToCurrency}` : 'Income by source'">
       <div class="donut-wrap">
         <v-chart :option="donutOption" class="donut-chart" autoresize/>
@@ -672,10 +681,10 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
     </BaseCard>
 
     <BaseDataTable
-      v-if="!isEmptyDashboard"
-      title="Summary Table"
-      :loading="loading"
-      :empty="!periods.length"
+      v-if="!isEmptyDashboard && !error && !refs.error"
+      :title="`Summary by ${groupBy} · full calendar periods`"
+      :loading="loading || !refsLoaded"
+      :empty="!hasPeriodData"
       empty-message="No data for the selected period. Try a wider date range."
     >
       <template #head>
@@ -693,12 +702,12 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
               Expense<PhInfo :size="12" weight="bold" aria-hidden="true"/>
             </span>
           </th>
-          <th class="col-num">Avg Income</th>
-          <th class="col-num">Avg Profit</th>
+          <th class="col-num">Running avg income</th>
+          <th class="col-num">Running avg profit</th>
         </tr>
       </template>
       <template #body>
-        <template v-for="row in periods" :key="row.period">
+        <template v-for="row in summaryRows" :key="row.period">
         <tr
           class="row-expandable"
           :class="{
@@ -737,7 +746,10 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
               v-if="!row.is_measured && !row.is_bootstrap"
               class="badge-unmeasured"
               :title="HINT_UNMEASURED"
-            >No snapshot</span>
+            >Unmeasured</span>
+            <span v-if="row.conversion_missing?.length" class="chip chip--warn">
+              Missing rate · {{ row.conversion_missing.join(', ') }}
+            </span>
             <span
               v-if="projected.has(row.period)"
               class="badge-open"
@@ -754,15 +766,17 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
             </template>
             <span v-else class="muted">—</span>
           </td>
-          <td class="col-num up">{{ fmtMoney(row.income, displayCurrencyCode) }}</td>
-          <td class="col-num" :class="row.is_measured ? (row.profit >= 0 ? 'up' : 'down') : 'muted'">
-            {{ row.is_measured ? fmtMoney(row.profit, displayCurrencyCode) : '—' }}
+          <td class="col-num" :class="row.metrics.income === null ? 'muted' : 'up'">
+            {{ row.metrics.income === null ? '—' : fmtMoney(row.metrics.income, displayCurrencyCode) }}
           </td>
-          <td class="col-num" :class="row.is_measured && row.derived_expense > 0 ? 'down' : 'muted'">
-            {{ row.is_measured ? fmtMoney(row.derived_expense, displayCurrencyCode) : '—' }}
+          <td class="col-num" :class="row.metrics.profit === null ? 'muted' : row.metrics.profit >= 0 ? 'up' : 'down'">
+            {{ row.metrics.profit === null ? '—' : fmtMoney(row.metrics.profit, displayCurrencyCode) }}
           </td>
-          <td class="col-num">{{ fmtMoney(row.avg_income, displayCurrencyCode) }}</td>
-          <td class="col-num">{{ fmtMoney(row.avg_profit, displayCurrencyCode) }}</td>
+          <td class="col-num" :class="row.metrics.expense !== null && row.metrics.expense > 0 ? 'down' : 'muted'">
+            {{ row.metrics.expense === null ? '—' : fmtMoney(row.metrics.expense, displayCurrencyCode) }}
+          </td>
+          <td class="col-num">{{ row.avgIncome === null ? '—' : fmtMoney(row.avgIncome, displayCurrencyCode) }}</td>
+          <td class="col-num">{{ row.avgProfit === null ? '—' : fmtMoney(row.avgProfit, displayCurrencyCode) }}</td>
         </tr>
         <tr v-if="row.period === expandedPeriod" class="row-detail">
           <td colspan="7">
@@ -771,13 +785,13 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
         </tr>
         </template>
         <tr
-            v-for="(row, index) in forecastEntries"
+            v-for="row in forecastEntries"
             :key="`forecast-${row.period}`"
             class="row-forecast"
         >
           <td>
             {{ fmtPeriod(row.period, groupBy) }}
-            <span v-if="index === 0" class="badge-forecast" :title="HINT_FORECAST">Forecast</span>
+            <span class="badge-forecast" :title="HINT_FORECAST">Forecast</span>
           </td>
           <td class="col-num">{{ fmtMoney(row.balance.value, displayCurrencyCode) }}</td>
           <td class="col-num">{{ fmtMoney(row.income.value, displayCurrencyCode) }}</td>
@@ -792,6 +806,7 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
     <button
         v-if="isAllMode && rateCoverage && Object.keys(rateCoverage.currencies).length"
         class="btn btn--ghost rate-toggle"
+        :aria-expanded="showRateDetails"
         @click="showRateDetails = !showRateDetails"
     >
       <PhArrowsClockwise :size="13" weight="bold"/>
@@ -801,13 +816,13 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
       <PhCaretDown :size="11" weight="bold" :class="{ 'rot-180-on': showRateDetails }"/>
     </button>
 
-    <BaseCard v-if="showRateDetails && rateCoverage">
+    <BaseCard v-if="isAllMode && showRateDetails && rateCoverage">
       <div class="stack rate-grid">
         <div v-for="(entry, code) in rateCoverage.currencies" :key="code" class="row rate-row">
           <span class="num rate-pair">1 {{ code }}</span>
           <span class="muted rate-eq">=</span>
           <span class="num rate-rate" :class="{ 'down': !entry.rate }">
-            {{ entry.rate ? fmtAmount(Number(entry.rate)) : '?' }} {{ rateCoverage.base_currency }}
+            {{ entry.rate ? fmtRate(Number(entry.rate)) : '?' }} {{ rateCoverage.base_currency }}
           </span>
           <span class="chip" :class="{
             'chip--income': entry.status === 'ok',
@@ -827,6 +842,10 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
 </template>
 
 <style scoped>
+.filter-note { margin: 8px 0 0; font-size: 13px; }
+
+.trend-empty { padding: 32px 22px; text-align: center; }
+
 .filter-card {
   padding: 14px 16px;
 }

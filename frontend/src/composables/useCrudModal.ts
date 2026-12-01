@@ -6,8 +6,8 @@ export interface CrudModalOptions<T extends { id: number }, TCreate> {
   onCreate: (form: TCreate) => Promise<T>
   onUpdate: (id: number, form: TCreate) => Promise<T>
   onDelete: (id: number) => Promise<void>
-  afterSave?: (isCreate: boolean, result: T) => void
-  afterDelete?: () => void
+  afterSave?: (isCreate: boolean, result: T) => void | Promise<void>
+  afterDelete?: () => void | Promise<void>
 }
 
 const REMOVE_ANIMATION_MS = 280
@@ -57,7 +57,7 @@ export function useCrudModal<T extends { id: number }, TCreate>(
     }
     if (isCreate) newId.value = result.id
     showModal.value = false
-    options.afterSave?.(isCreate, result)
+    await options.afterSave?.(isCreate, result)
     if (isCreate) {
       setTimeout(() => {
         newId.value = null
@@ -76,7 +76,7 @@ export function useCrudModal<T extends { id: number }, TCreate>(
       removingId.value = null
       deleting.value = false
     }
-    options.afterDelete?.()
+    await options.afterDelete?.()
   }
 
   return {

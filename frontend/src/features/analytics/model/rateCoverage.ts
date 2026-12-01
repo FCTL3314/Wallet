@@ -15,11 +15,8 @@ export function ratesAsOf(coverage: RateCoverage | null): string | null {
 
 export function unpricedCurrencies(
   coverage: RateCoverage | null,
-  convertedMode: boolean,
-  ownedCurrencyCount: number,
 ): string[] {
   if (!coverage || coverage.conversion_available) return []
-  if (!convertedMode && ownedCurrencyCount <= 1) return []
 
   return Object.entries(coverage.currencies)
     .filter(([, entry]) => entry.status === 'missing' || entry.status === 'stale')

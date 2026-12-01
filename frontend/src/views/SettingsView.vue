@@ -6,6 +6,7 @@ import * as yup from 'yup'
 import { storeToRefs } from 'pinia'
 import { useAuthStore } from '../stores/auth'
 import { useOnboardingStore } from '../stores/onboarding'
+import { usePreferredCurrency } from '../composables/useConversionTarget'
 import { useReferencesStore } from '../stores/references'
 import { authApi } from '../api/auth'
 import { getErrorMessage } from '../api/errors'
@@ -52,14 +53,21 @@ const activeTab = computed<SettingsTab>({
   },
 })
 
-const baseCurrencyCode = computed(() => user.value?.base_currency_code ?? 'USD')
+const baseCurrencyCode = usePreferredCurrency()
+const baseCurrencyError = ref('')
 const baseCurrencySaving = ref(false)
 
-async function changeBaseCurrency(code: string) {
-  if (code === baseCurrencyCode.value) return
+async function changeBaseCurrency(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const code = select.value
+  if (baseCurrencySaving.value || code === baseCurrencyCode.value) return
+  baseCurrencyError.value = ''
   baseCurrencySaving.value = true
   try {
     await auth.updateBaseCurrency(code)
+  } catch (error) {
+    baseCurrencyError.value = getErrorMessage(error)
+    select.value = baseCurrencyCode.value
   } finally {
     baseCurrencySaving.value = false
   }
@@ -70,7 +78,7 @@ const emailSchema = yup.object({
   newEmail: yup.string().required('New email is required').email('Invalid email format'),
 })
 
-const { handleSubmit: handleEmailSubmit, errors: emailErrors, resetForm: resetEmailForm } = useForm({ validationSchema: emailSchema })
+const { handleSubmit: handleEmailSubmit, errors: emailErrors, isSubmitting: emailSubmitting, resetForm: resetEmailForm } = useForm({ validationSchema: emailSchema })
 const { value: currentPasswordForEmail, meta: cpfeMeta } = useField<string>('currentPasswordForEmail', undefined, { validateOnValueUpdate: true })
 const { value: newEmail, meta: newEmailMeta } = useField<string>('newEmail', undefined, { validateOnValueUpdate: true })
 
@@ -103,7 +111,7 @@ const passwordSchema = yup.object({
     .oneOf([yup.ref('newPassword')], 'Passwords do not match'),
 })
 
-const { handleSubmit: handlePasswordSubmit, errors: passwordErrors, resetForm: resetPasswordForm } = useForm({ validationSchema: passwordSchema })
+const { handleSubmit: handlePasswordSubmit, errors: passwordErrors, isSubmitting: passwordSubmitting, resetForm: resetPasswordForm } = useForm({ validationSchema: passwordSchema })
 const { value: currentPassword, meta: cpMeta } = useField<string>('currentPassword', undefined, { validateOnValueUpdate: true })
 const { value: newPassword, meta: newPasswordMeta } = useField<string>('newPassword', undefined, { validateOnValueUpdate: true })
 const { value: confirmNewPassword, meta: confirmMeta } = useField<string>('confirmNewPassword', undefined, { validateOnValueUpdate: true })
@@ -133,9 +141,6 @@ const exportRunning = computed(
 )
 const exportElapsedSeconds = computed(() => Math.floor(exportElapsedMs.value / 1000))
 const exportTimeoutSeconds = Math.round(EXPORT_TIMEOUT_MS / 1000)
-const exportProgress = computed(() =>
-  Math.min(100, Math.round((exportElapsedMs.value / EXPORT_TIMEOUT_MS) * 100))
-)
 const exportStatusText = computed(() =>
   exportPhase.value === 'downloading'
     ? 'Report ready — downloading the file…'
@@ -177,10 +182,10 @@ async function requestExport() {
 
       if (status.status === 'ready') {
         exportPhase.value = 'downloading'
-        await triggerDownload(job.job_id)
+        await triggerDownload(job.job_id, run)
         if (run.cancelled) return
         exportPhase.value = 'done'
-        exportMessage.value = 'Your Excel file has been downloaded.'
+        exportMessage.value = 'Your Excel download has started.'
         return
       }
 
@@ -217,8 +222,9 @@ onBeforeUnmount(() => {
   activeExportRun = null
 })
 
-async function triggerDownload(jobId: string) {
+async function triggerDownload(jobId: string, run: ExportRun) {
   const response = await reportsApi.downloadExport(jobId)
+  if (run.cancelled) return
   const url = URL.createObjectURL(new Blob([response.data]))
   const a = document.createElement('a')
   a.href = url
@@ -262,21 +268,22 @@ const submitPassword = handlePasswordSubmit(async (values) => {
       <div class="appearance-row">
         <div class="appearance-row-text">
           <label class="appearance-label" for="base-currency">Base currency</label>
-          <span class="appearance-hint">Every amount on the dashboard is converted to this currency.</span>
+          <span class="appearance-hint">Default currency for combined totals on the dashboard.</span>
         </div>
         <select
           id="base-currency"
           class="form-input-sm base-currency-select"
           :value="baseCurrencyCode"
-          :disabled="baseCurrencySaving"
-          @change="changeBaseCurrency(($event.target as HTMLSelectElement).value)"
+          :disabled="baseCurrencySaving || !refs.currencies.length"
+          @change="changeBaseCurrency"
         >
-          <option v-if="!refs.currencies.length" :value="baseCurrencyCode">{{ baseCurrencyCode }}</option>
+          <option v-if="!refs.currencies.length" value="">No currencies yet</option>
           <option v-for="c in refs.currencies" :key="c.code" :value="c.code">
             {{ c.code }}<template v-if="c.name"> — {{ c.name }}</template>
           </option>
         </select>
       </div>
+      <p v-if="baseCurrencyError" role="alert" class="error-msg">{{ baseCurrencyError }}</p>
     </div>
   </BaseCard>
 
@@ -321,12 +328,8 @@ const submitPassword = handlePasswordSubmit(async (values) => {
             class="export-progress-track"
             role="progressbar"
             aria-label="Export progress"
-            :aria-valuenow="exportProgress"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            :aria-valuetext="`${exportElapsedSeconds} of ${exportTimeoutSeconds} seconds elapsed`"
           >
-            <div class="export-progress-bar" :style="{ width: `${exportProgress}%` }" />
+            <div class="export-progress-bar" />
           </div>
           <p class="export-status" aria-live="polite">
             {{ exportStatusText }}
@@ -366,6 +369,9 @@ const submitPassword = handlePasswordSubmit(async (values) => {
           <label for="email-current-password">Current Password</label>
           <input
             id="email-current-password"
+            autocomplete="current-password"
+            :aria-invalid="!!emailErrors.currentPasswordForEmail"
+            :aria-describedby="emailErrors.currentPasswordForEmail ? 'email-current-password-error' : undefined"
             v-model="currentPasswordForEmail"
             type="password"
             placeholder="••••••••"
@@ -374,12 +380,15 @@ const submitPassword = handlePasswordSubmit(async (values) => {
               'input-invalid': cpfeMeta.dirty && !cpfeMeta.valid,
             }"
           />
-          <p v-if="emailErrors.currentPasswordForEmail" class="field-error">{{ emailErrors.currentPasswordForEmail }}</p>
+          <p v-if="emailErrors.currentPasswordForEmail" id="email-current-password-error" class="field-error">{{ emailErrors.currentPasswordForEmail }}</p>
         </div>
         <div class="form-group">
           <label for="new-email">New Email</label>
           <input
             id="new-email"
+            autocomplete="email"
+            :aria-invalid="!!emailErrors.newEmail"
+            :aria-describedby="emailErrors.newEmail ? 'new-email-error' : undefined"
             v-model="newEmail"
             type="email"
             placeholder="new@example.com"
@@ -388,11 +397,11 @@ const submitPassword = handlePasswordSubmit(async (values) => {
               'input-invalid': newEmailMeta.dirty && !newEmailMeta.valid,
             }"
           />
-          <p v-if="emailErrors.newEmail" class="field-error">{{ emailErrors.newEmail }}</p>
+          <p v-if="emailErrors.newEmail" id="new-email-error" class="field-error">{{ emailErrors.newEmail }}</p>
         </div>
         <p v-if="emailServerError" class="error-msg" role="alert">{{ emailServerError }}</p>
         <p v-if="emailSuccess" class="success-msg" role="status">{{ emailSuccess }}</p>
-        <BaseButton type="submit" variant="primary" class="form-submit">Update Email</BaseButton>
+        <BaseButton type="submit" variant="primary" :loading="emailSubmitting" class="form-submit">Update Email</BaseButton>
       </form>
     </BaseCard>
 
@@ -402,6 +411,9 @@ const submitPassword = handlePasswordSubmit(async (values) => {
           <label for="current-password">Current Password</label>
           <input
             id="current-password"
+            autocomplete="current-password"
+            :aria-invalid="!!passwordErrors.currentPassword"
+            :aria-describedby="passwordErrors.currentPassword ? 'current-password-error' : undefined"
             v-model="currentPassword"
             type="password"
             placeholder="••••••••"
@@ -410,12 +422,15 @@ const submitPassword = handlePasswordSubmit(async (values) => {
               'input-invalid': cpMeta.dirty && !cpMeta.valid,
             }"
           />
-          <p v-if="passwordErrors.currentPassword" class="field-error">{{ passwordErrors.currentPassword }}</p>
+          <p v-if="passwordErrors.currentPassword" id="current-password-error" class="field-error">{{ passwordErrors.currentPassword }}</p>
         </div>
         <div class="form-group">
           <label for="new-password">New Password</label>
           <input
             id="new-password"
+            autocomplete="new-password"
+            :aria-invalid="!!passwordErrors.newPassword"
+            :aria-describedby="passwordErrors.newPassword ? 'new-password-error' : undefined"
             v-model="newPassword"
             type="password"
             placeholder="••••••••"
@@ -424,13 +439,16 @@ const submitPassword = handlePasswordSubmit(async (values) => {
               'input-invalid': newPasswordMeta.dirty && !newPasswordMeta.valid,
             }"
           />
-          <p v-if="passwordErrors.newPassword" class="field-error">{{ passwordErrors.newPassword }}</p>
+          <p v-if="passwordErrors.newPassword" id="new-password-error" class="field-error">{{ passwordErrors.newPassword }}</p>
           <PasswordRequirements :password="newPassword ?? ''" />
         </div>
         <div class="form-group">
           <label for="confirm-new-password">Confirm New Password</label>
           <input
             id="confirm-new-password"
+            autocomplete="new-password"
+            :aria-invalid="!!passwordErrors.confirmNewPassword"
+            :aria-describedby="passwordErrors.confirmNewPassword ? 'confirm-new-password-error' : undefined"
             v-model="confirmNewPassword"
             type="password"
             placeholder="••••••••"
@@ -439,11 +457,11 @@ const submitPassword = handlePasswordSubmit(async (values) => {
               'input-invalid': confirmMeta.dirty && !confirmMeta.valid,
             }"
           />
-          <p v-if="passwordErrors.confirmNewPassword" class="field-error">{{ passwordErrors.confirmNewPassword }}</p>
+          <p v-if="passwordErrors.confirmNewPassword" id="confirm-new-password-error" class="field-error">{{ passwordErrors.confirmNewPassword }}</p>
         </div>
         <p v-if="passwordServerError" class="error-msg" role="alert">{{ passwordServerError }}</p>
         <p v-if="passwordSuccess" class="success-msg" role="status">{{ passwordSuccess }}</p>
-        <BaseButton type="submit" variant="primary" class="form-submit">Update Password</BaseButton>
+        <BaseButton type="submit" variant="primary" :loading="passwordSubmitting" class="form-submit">Update Password</BaseButton>
       </form>
     </BaseCard>
   </div>
@@ -547,7 +565,14 @@ const submitPassword = handlePasswordSubmit(async (values) => {
   overflow: hidden;
 }
 
+@keyframes export-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+
 .export-progress-bar {
+  width: 36%;
+  animation: export-progress 1.6s ease-in-out infinite;
   height: 100%;
   border-radius: 999px;
   background: var(--accent);
@@ -589,6 +614,18 @@ const submitPassword = handlePasswordSubmit(async (values) => {
 }
 
 .base-currency-select {
-  min-width: 180px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .appearance-row,
+  .guide-section {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .base-currency-select { width: 100%; }
+  .current-email { overflow-wrap: anywhere; }
 }
 </style>

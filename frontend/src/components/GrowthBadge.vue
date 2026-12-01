@@ -18,8 +18,8 @@ const cls = computed(() =>
 <template>
   <span class="growth" :class="cls">
     <template v-if="showIcon">
-      <PhCaretUp v-if="delta >= 0" :size="11" weight="bold" />
-      <PhCaretDown v-else :size="11" weight="bold" />
+      <PhCaretUp v-if="delta > 0" :size="11" weight="bold" />
+      <PhCaretDown v-else-if="delta < 0" :size="11" weight="bold" />
     </template>
     <slot />
   </span>

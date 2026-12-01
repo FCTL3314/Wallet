@@ -35,7 +35,6 @@ table.data-table td,
 .table td {
     padding: 14px 16px;
     border-bottom: 1px solid var(--hairline);
-    color: var(--ink);
     vertical-align: middle;
 }
 
@@ -302,6 +301,7 @@ table.data-table th.th-sortable {
 
 .row-card-top {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
     gap: 10px;
@@ -316,7 +316,8 @@ table.data-table th.th-sortable {
 }
 
 .row-card-amount {
-    flex-shrink: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     font-family: var(--font-display);
     font-size: 18px;
     font-weight: 600;
@@ -406,4 +407,10 @@ table.data-table th.th-sortable {
     .table-scroll-wrap--sticky table.data-table tbody tr:hover td:first-child {
         background: var(--surface-2);
     }
+}
+
+@media (max-width: 480px) {
+    .row-card { flex-direction: column; }
+    .row-card-body { width: 100%; flex: auto; }
+    .row-card-actions { align-self: flex-end; }
 }
