@@ -336,7 +336,7 @@ onUnmounted(() => resizeObserver?.disconnect())
   left: 9px;
   top: 50%;
   transform: translateY(-50%);
-  color: var(--text-placeholder);
+  color: var(--ink-3);
   pointer-events: none;
   display: flex;
   align-items: center;
@@ -345,43 +345,37 @@ onUnmounted(() => resizeObserver?.disconnect())
 .table-search-input {
   width: 200px;
   padding: 6px 10px 6px 30px;
-  background: rgba(0, 0, 0, 0.04);
-  border: 1px solid var(--card-border);
+  background: var(--glass-control);
+  border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-input);
   font-family: var(--font-body);
   font-size: 0.8125rem;
   color: var(--text-primary);
   outline: none;
-  transition: width 0.2s ease, border-color 0.18s, box-shadow 0.18s;
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
 }
 
 .table-search-input:focus {
-  width: 260px;
-  border-color: rgba(var(--color-accent-rgb), 0.55);
-  box-shadow: 0 0 0 2px rgba(var(--color-accent-rgb), 0.12);
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
 }
 
-[data-theme="dark"] .table-search-input {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.10);
-}
-
-.th-sortable {
-  cursor: pointer;
-  user-select: none;
-}
-
-@media (hover: hover) {
-  .th-sortable:hover {
-    background: rgba(var(--color-accent-rgb), 0.07);
-  }
-}
+.table-search-input::placeholder { color: var(--ink-3); }
 
 .th-content {
   display: inline-flex;
   align-items: center;
   gap: 5px;
 }
+
+button.th-content::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.th-sortable[aria-sort="ascending"],
+.th-sortable[aria-sort="descending"] { color: var(--accent-ink); }
 
 .sort-icon {
   font-size: 0.75em;
@@ -393,7 +387,7 @@ onUnmounted(() => resizeObserver?.disconnect())
 
 .sort-icon--active {
   opacity: 1;
-  color: var(--color-accent);
+  color: var(--accent-ink);
 }
 
 @media (max-width: 640px) {
@@ -402,9 +396,10 @@ onUnmounted(() => resizeObserver?.disconnect())
     min-width: 0;
   }
 
-  .table-search-input,
-  .table-search-input:focus {
+  .table-search-input {
     width: 100%;
+    min-height: 44px;
+    font-size: 16px;
   }
 }
 </style>

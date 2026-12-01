@@ -24,8 +24,7 @@ import { PhCalendar, PhSlidersHorizontal } from '@phosphor-icons/vue'
 import type { GroupBy } from '../api/analytics'
 import { localDateStr } from '../utils/format'
 import BaseBottomSheet from './BaseBottomSheet.vue'
-import PeriodFilterControls from './PeriodFilterControls.vue'
-import type { PeriodPreset } from './PeriodFilterControls.vue'
+import PeriodFilterControls, { periodPresetLabel, type PeriodPreset } from './PeriodFilterControls.vue'
 
 const props = defineProps<{
   dateFrom: string
@@ -99,9 +98,7 @@ function selectGroup(value: GroupBy) {
   emit('update:groupBy', value)
 }
 
-const presetLabel = computed(() =>
-  props.activePreset === 'custom' ? 'Custom' : props.activePreset,
-)
+const presetLabel = computed(() => periodPresetLabel(props.activePreset))
 
 const rangeLabel = computed(() => {
   const from = parseLocalDate(props.dateFrom)
@@ -133,7 +130,7 @@ const visibleChips = computed(() => summaryChips.value.slice(0, MAX_SUMMARY_CHIP
 const hiddenChipCount = computed(() => summaryChips.value.length - visibleChips.value.length)
 
 const summaryAriaLabel = computed(() => {
-  const parts = [presetLabel.value, periodLabel.value, ...summaryChips.value]
+  const parts = [...new Set([presetLabel.value, periodLabel.value, ...summaryChips.value])]
   return `Filters: ${parts.join(', ')}. Open filter options`
 })
 </script>
@@ -167,8 +164,10 @@ const summaryAriaLabel = computed(() => {
       <PhCalendar :size="15" weight="bold" class="summary-icon" aria-hidden="true" />
       <span class="summary-text" aria-hidden="true">
         <span class="summary-preset">{{ presetLabel }}</span>
-        <span class="summary-dot">·</span>
-        <span class="summary-period">{{ periodLabel }}</span>
+        <template v-if="periodLabel !== presetLabel">
+          <span class="summary-dot">·</span>
+          <span class="summary-period">{{ periodLabel }}</span>
+        </template>
       </span>
       <span v-if="visibleChips.length" class="summary-chips" aria-hidden="true">
         <span v-for="chip in visibleChips" :key="chip" class="summary-chip">{{ chip }}</span>
@@ -230,9 +229,10 @@ const summaryAriaLabel = computed(() => {
   align-items: center;
   gap: 8px;
   padding: 9px 12px;
-  border: 1px solid var(--hairline);
+  min-height: 44px;
+  border: 1px solid var(--glass-edge);
   border-radius: var(--r-pill);
-  background: var(--surface-2);
+  background: var(--glass-control);
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 13px;
@@ -254,7 +254,7 @@ const summaryAriaLabel = computed(() => {
 .summary-icon,
 .summary-caret {
   flex: 0 0 auto;
-  color: var(--ink-3);
+  color: var(--accent-ink);
 }
 
 .summary-text {
@@ -296,9 +296,9 @@ const summaryAriaLabel = computed(() => {
 .summary-chip {
   padding: 2px 8px;
   border-radius: var(--r-pill);
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  color: var(--ink-3);
+  background: var(--glass-accent);
+  border: 1px solid var(--glass-edge);
+  color: var(--accent-ink);
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
@@ -311,7 +311,7 @@ const summaryAriaLabel = computed(() => {
 
 @media (hover: hover) {
   .filter-summary:hover {
-    background: var(--surface-hover);
+    background: var(--glass-selected);
     border-color: var(--hairline-strong);
   }
 }
@@ -323,6 +323,11 @@ const summaryAriaLabel = computed(() => {
   .summary-caret { grid-column: 3; grid-row: 1; }
   .summary-chips { grid-column: 2 / -1; flex-wrap: wrap; }
   .summary-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .filter-bar-row:has(.filter-actions) .summary-text { display: contents; }
+  .filter-bar-row:has(.filter-actions) .summary-preset { grid-column: 2; grid-row: 1; }
+  .filter-bar-row:has(.filter-actions) .summary-dot { display: none; }
+  .filter-bar-row:has(.filter-actions) .summary-period { grid-column: 1 / -1; grid-row: 2; font-size: 12px; white-space: nowrap; }
+  .filter-bar-row:has(.filter-actions) .summary-chips { grid-column: 1 / -1; }
 }
 
 @media (max-width: 640px) {

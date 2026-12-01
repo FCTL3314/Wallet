@@ -3,9 +3,9 @@
    ============================================================ */
 
 .card {
-    background: var(--surface);
-    border: 1px solid var(--hairline);
-    box-shadow: var(--shadow-sm);
+    background: var(--glass-sheen), var(--glass-panel);
+    border: 1px solid var(--glass-edge);
+    box-shadow: var(--glass-shadow);
     border-radius: var(--r-card);
     padding: var(--pad-card);
     transition: background-color var(--t-med) var(--ease),
@@ -141,14 +141,14 @@
 .stat-trend.trend--up,
 .stat-trend.growth--up {
     color: var(--income-ink);
-    background: var(--income-soft);
+    background: var(--glass-income);
     border: 1px solid transparent;
 }
 
 .stat-trend.trend--down,
 .stat-trend.growth--down {
     color: var(--expense-ink);
-    background: var(--expense-soft);
+    background: var(--glass-expense);
     border: 1px solid transparent;
 }
 
@@ -171,7 +171,7 @@
 }
 
 .hero-main {
-    background: radial-gradient(ellipse at top right, var(--accent-soft), transparent 70%), var(--surface);
+    background-image: var(--glass-hero-art), radial-gradient(ellipse at top right, var(--glass-accent), transparent 75%);
     padding: 24px 32px;
     display: flex;
     flex-direction: column;
@@ -239,7 +239,7 @@
     flex-direction: column;
     gap: 12px;
     min-width: 0;
-    background: var(--surface-2);
+    background: var(--glass-control);
 }
 .hero-side .stat-value { font-size: 26px; }
 

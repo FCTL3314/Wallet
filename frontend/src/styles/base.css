@@ -25,6 +25,14 @@ body {
     transition: background-color var(--t-med) var(--ease), color var(--t-med) var(--ease);
 }
 
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image: var(--glass-ambient);
+}
+
 button {
     font: inherit;
     color: inherit;
@@ -53,7 +61,8 @@ a { color: inherit; }
 }
 
 :focus-visible {
-    outline: none;
+    outline: 2px solid var(--accent-ink);
+    outline-offset: 2px;
     box-shadow: var(--focus-ring);
 }
 

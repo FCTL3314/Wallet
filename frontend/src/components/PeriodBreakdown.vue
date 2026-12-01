@@ -61,17 +61,23 @@ const ratesUsed = computed(() => {
 <template>
   <div class="breakdown">
     <p v-if="loading" class="muted bd-note">Loading breakdown…</p>
-    <p v-else-if="error" class="bd-error">{{ error }}</p>
+    <div v-else-if="error" class="row-between" role="alert">
+      <p class="bd-error">{{ error }}</p>
+      <button type="button" class="btn btn--sm" @click="execute()">Retry</button>
+    </div>
 
     <template v-else-if="detail && metrics">
       <p class="muted bd-note">
         Covers {{ fmtDate(detail.period_start) }} — {{ fmtDate(detail.period_end) }}.
       </p>
+      <p v-if="detail.conversion_missing.length" class="bd-note bd-warning">
+        Missing exchange rates for {{ detail.conversion_missing.join(', ') }}. Amounts in those currencies are excluded from converted totals.
+      </p>
 
       <section class="bd-section">
-        <div class="label">Balance movement</div>
+        <div class="label">Balances by account</div>
         <div class="bd-scroll">
-          <table class="bd-table">
+          <table class="bd-table bd-accounts">
             <thead>
               <tr>
                 <th>Account</th>
@@ -97,22 +103,28 @@ const ratesUsed = computed(() => {
                   >carried forward</span>
                 </td>
                 <td class="col-num">
+                  <span class="bd-mobile-label" aria-hidden="true">Opening</span>
                   <span v-if="acct.opening" class="num" :title="measuredOn(acct.opening)">
                     {{ fmtMoney(acct.opening.amount, acct.currency) }}
                   </span>
                   <span v-else class="muted">not tracked yet</span>
                 </td>
                 <td class="col-num">
+                  <span class="bd-mobile-label" aria-hidden="true">Closing</span>
                   <span v-if="acct.closing" class="num" :title="measuredOn(acct.closing)">
                     {{ fmtMoney(acct.closing.amount, acct.currency) }}
+                    <small v-if="measuredOn(acct.closing)" class="muted bd-col-date">{{ fmtDate(acct.closing.measured_on) }}</small>
                   </span>
                   <span v-else class="muted">—</span>
                 </td>
                 <td class="col-num">
+                  <span class="bd-mobile-label" aria-hidden="true">Change</span>
                   <span v-if="acct.is_opening_capital" class="muted bd-opening">
-                    opening capital, not profit
+                    Opening balance
                   </span>
-                  <span v-else class="num" :class="acct.delta >= 0 ? 'up' : 'down'">
+                  <span v-else-if="!acct.remeasured_in_period" class="muted" aria-label="No new measurement">—</span>
+                  <span v-else-if="acct.delta === 0" class="muted num">{{ fmtMoney(0, acct.currency) }}</span>
+                  <span v-else class="num" :class="acct.delta > 0 ? 'up' : 'down'">
                     {{ fmtSignedMoney(acct.delta, acct.currency) }}
                   </span>
                 </td>
@@ -165,7 +177,7 @@ const ratesUsed = computed(() => {
       </section>
 
       <section class="bd-section">
-        <div class="label">How the row is computed</div>
+        <div class="label">How profit and spending are calculated</div>
         <dl class="bd-math">
           <div class="bd-math-row">
             <dt>Income received</dt>
@@ -195,10 +207,6 @@ const ratesUsed = computed(() => {
         <p v-else-if="!detail.is_measured" class="muted bd-note">
           No previously tracked account was measured again this period. Profit and expense
           require a second measurement.
-        </p>
-        <p v-if="detail.conversion_missing.length" class="bd-note down">
-          No exchange rate for {{ detail.conversion_missing.join(', ') }}. Figures that need
-          those rates are unavailable.
         </p>
       </section>
 
@@ -236,6 +244,8 @@ const ratesUsed = computed(() => {
   color: var(--expense-ink, #d46878);
   margin: 0;
 }
+.bd-warning { color: var(--warning-ink); }
+.bd-mobile-label { display: none; }
 
 .bd-section {
   display: flex;
@@ -290,7 +300,7 @@ const ratesUsed = computed(() => {
   margin-left: 6px;
   padding: 1px 7px;
   border-radius: var(--r-pill);
-  background: var(--surface-2);
+  background: var(--glass-control);
   border: 1px solid var(--hairline);
   font-size: 10px;
   color: var(--ink-3);
@@ -345,5 +355,26 @@ const ratesUsed = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+
+@media (max-width: 640px) {
+  .bd-accounts, .bd-accounts tbody { display: block; }
+  .bd-accounts thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .bd-accounts tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding-block: 12px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .bd-accounts td { padding: 0; border: 0; text-align: left; overflow-wrap: anywhere; }
+  .bd-accounts td:first-child { grid-column: 1 / -1; font-weight: 600; }
+  .bd-mobile-label { display: block; margin-bottom: 3px; font-size: 11px; color: var(--ink-3); }
 }
 </style>

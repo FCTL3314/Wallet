@@ -1,4 +1,5 @@
 import { computed, ref, watch, type Ref } from 'vue'
+import { getErrorMessage } from '../api/errors'
 
 export interface CrudModalOptions<T extends { id: number }, TCreate> {
   defaultForm: () => TCreate
@@ -23,6 +24,9 @@ export function useCrudModal<T extends { id: number }, TCreate>(
   const touchedFields = ref(new Set<string>())
   const form = ref<TCreate>(options.defaultForm()) as Ref<TCreate>
   const saving = ref(false)
+  const saveError = ref('')
+  const initialDraft = ref('')
+  const dirty = computed(() => showModal.value && JSON.stringify(form.value) !== initialDraft.value)
   const deleting = ref(false)
   const busy = computed(() => saving.value || deleting.value)
 
@@ -30,16 +34,21 @@ export function useCrudModal<T extends { id: number }, TCreate>(
     if (!val) touchedFields.value = new Set()
   })
 
-  function openCreate() {
-    editing.value = null
-    form.value = options.defaultForm()
+  function openDraft(draft: TCreate) {
+    form.value = draft
+    initialDraft.value = JSON.stringify(draft)
+    saveError.value = ''
     showModal.value = true
+  }
+
+  function openCreate(overrides?: Partial<TCreate>) {
+    editing.value = null
+    openDraft({ ...options.defaultForm(), ...overrides })
   }
 
   function openEdit(item: T) {
     editing.value = item
-    form.value = options.toForm(item)
-    showModal.value = true
+    openDraft(options.toForm(item))
   }
 
   async function save() {
@@ -47,11 +56,15 @@ export function useCrudModal<T extends { id: number }, TCreate>(
     const current = editing.value
     const isCreate = !current
     saving.value = true
+    saveError.value = ''
     let result: T
     try {
       result = current
         ? await options.onUpdate(current.id, form.value)
         : await options.onCreate(form.value)
+    } catch (error) {
+      saveError.value = getErrorMessage(error)
+      return
     } finally {
       saving.value = false
     }
@@ -86,7 +99,9 @@ export function useCrudModal<T extends { id: number }, TCreate>(
     newId,
     touchedFields,
     form,
+    dirty,
     saving,
+    saveError,
     deleting,
     busy,
     openCreate,

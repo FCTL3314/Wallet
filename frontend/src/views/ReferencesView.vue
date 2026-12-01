@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onBeforeUnmount, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useReferencesStore } from '../stores/references'
 import { usePreferredCurrency } from '../composables/useConversionTarget'
@@ -9,7 +9,7 @@ import {
   type Currency, type StorageLocation, type IncomeSource, type CatalogCurrency,
   type RateInfo,
 } from '../api/references'
-import { fmtRate, localDateStr } from '../utils/format'
+import { fmtDate, fmtRate, localDateStr, parseDate } from '../utils/format'
 import { useAsync } from '../composables/useAsync'
 import { useCrudSection } from '../composables/useCrudSection'
 import BaseButton from '../components/BaseButton.vue'
@@ -23,8 +23,8 @@ type ReferencesTab = 'currencies' | 'locations' | 'accounts' | 'income'
 
 const REF_TABS: { id: ReferencesTab; label: string }[] = [
   { id: 'currencies', label: 'Currencies' },
-  { id: 'locations',  label: 'Storage Locations' },
-  { id: 'accounts',   label: 'Storage Accounts' },
+  { id: 'locations',  label: 'Locations' },
+  { id: 'accounts',   label: 'Accounts' },
   { id: 'income',     label: 'Income sources' },
 ]
 const DEFAULT_TAB: ReferencesTab = 'currencies'
@@ -38,7 +38,7 @@ const fetchAll = () => refs.fetchAll()
 
 const baseCurrencyCode = usePreferredCurrency()
 const baseCurrency = computed(
-  () => refs.currencies.find((c) => c.code === baseCurrencyCode.value) ?? null
+  () => refs.currencyByCode(baseCurrencyCode.value) ?? null
 )
 
 function isReferencesTab(value: unknown): value is ReferencesTab {
@@ -52,9 +52,24 @@ const activeTab = computed<ReferencesTab>({
   },
 })
 
-const locationCrud = useCrudSection(storageLocationsApi, fetchAll)
-const accountCrud = useCrudSection(storageAccountsApi, fetchAll)
-const sourceCrud = useCrudSection(incomeSourcesApi, fetchAll)
+const locationCrud = useCrudSection(storageLocationsApi, fetchAll, { entityName: 'Location' })
+const accountCrud = useCrudSection(storageAccountsApi, fetchAll, { entityName: 'Account' })
+const sourceCrud = useCrudSection(incomeSourcesApi, fetchAll, { entityName: 'Income source' })
+const needsCurrency = computed(() => !refs.currencies.length)
+const needsLocation = computed(() => !refs.storageLocations.length)
+const accountSetupReady = computed(() => !needsCurrency.value && !needsLocation.value)
+const setupLink = computed(() => {
+  if (activeTab.value === 'accounts' && refs.storageAccounts.length) {
+    return { to: '/balance-snapshots?create=1', label: 'Record a balance' }
+  }
+  if (activeTab.value === 'income' && refs.incomeSources.length && refs.storageAccounts.length) {
+    return { to: '/transactions?create=1', label: 'Record income' }
+  }
+  if (refs.storageAccounts.length || (activeTab.value === 'income' && !refs.incomeSources.length)) return null
+  if (needsCurrency.value) return activeTab.value === 'currencies' ? null : { to: '/references?tab=currencies', label: 'Add a currency' }
+  if (needsLocation.value) return activeTab.value === 'locations' ? null : { to: '/references?tab=locations', label: 'Add a location' }
+  return activeTab.value === 'accounts' ? null : { to: '/references?tab=accounts', label: 'Create an account' }
+})
 
 function warnIncomplete(message: string) {
   notifications.add({ type: 'warning', title: 'Nothing to add', message })
@@ -66,15 +81,24 @@ const catalogSearch = ref('')
 const selectedCatalog = ref<CatalogCurrency | null>(null)
 
 const showCatalogDropdown = ref(false)
+const catalogInput = useTemplateRef<HTMLInputElement>('catalogInput')
+const catalogResults = useTemplateRef<HTMLElement>('catalogResults')
+const customCodeInput = useTemplateRef<HTMLInputElement>('customCodeInput')
 
 let catalogDebounce: ReturnType<typeof setTimeout> | null = null
 
-const {data: catalog, loading: catalogLoading, execute: fetchCatalog} = useAsync(async () => {
+const {data: catalog, loading: catalogLoading, error: catalogError, execute: fetchCatalog} = useAsync(async () => {
   const search = catalogSearch.value.trim()
   const { data } = await currenciesApi.catalog(search ? { search, limit: 20 } : { limit: 50 })
   return search === catalogSearch.value.trim() ? data : []
 })
 const filteredCatalog = computed(() => (catalog.value ?? []).filter(item => !refs.currencyByCode(item.code)))
+const catalogMessage = computed(() => {
+  if (catalogError.value) return 'Currency catalog unavailable.'
+  if (catalogLoading.value || !catalog.value) return 'Searching…'
+  if (filteredCatalog.value.length) return ''
+  return catalogSearch.value.trim() ? 'No matching currencies to add.' : 'Search by code or name for another currency.'
+})
 
 watch(catalogSearch, () => {
   if (catalogDebounce) clearTimeout(catalogDebounce)
@@ -87,8 +111,27 @@ onBeforeUnmount(() => {
 })
 
 function onCatalogInputFocus() {
+  if (selectedCatalog.value) return
   showCatalogDropdown.value = true
   if (!catalog.value && !catalogLoading.value) fetchCatalog()
+}
+
+function onCatalogInput() {
+  selectedCatalog.value = null
+  showCatalogDropdown.value = true
+}
+
+function chooseCatalogMatch(event: KeyboardEvent) {
+  if (!showCatalogDropdown.value || selectedCatalog.value) return
+  event.preventDefault()
+  const [match] = filteredCatalog.value
+  if (match && filteredCatalog.value.length === 1) selectCatalogItem(match)
+  else catalogResults.value?.querySelector('button')?.focus()
+}
+
+function closeCatalogDropdown() {
+  catalogInput.value?.focus()
+  showCatalogDropdown.value = false
 }
 
 function onCatalogFocusOut(event: FocusEvent) {
@@ -104,22 +147,34 @@ function selectCatalogItem(item: CatalogCurrency) {
 }
 
 const newCustom = ref({ code: '', symbol: '', name: '' })
+const existingCustomCode = computed(() => refs.currencyByCode(newCustom.value.code.trim().toUpperCase()))
 
 const canAddCurrency = computed(() =>
   addMode.value === 'catalog'
     ? selectedCatalog.value !== null
-    : Boolean(newCustom.value.code.trim() && newCustom.value.symbol.trim())
+    : Boolean(newCustom.value.code.trim() && newCustom.value.symbol.trim() && !existingCustomCode.value)
 )
 
-function switchToCustom() {
+async function switchToCustom() {
   addMode.value = 'custom'
   selectedCatalog.value = null
   catalogSearch.value = ''
+  showCatalogDropdown.value = false
+  await nextTick()
+  customCodeInput.value?.focus()
 }
 
-function switchToCatalog() {
+async function switchToCatalog() {
   addMode.value = 'catalog'
   newCustom.value = { code: '', symbol: '', name: '' }
+  await nextTick()
+  catalogInput.value?.focus()
+}
+
+async function addRateCurrency() {
+  closeManualRatesModal()
+  await router.replace({ path: '/references', query: { tab: 'currencies' } })
+  await switchToCatalog()
 }
 
 const currencySaving = ref(false)
@@ -211,12 +266,18 @@ const { data: manualRates, loading: manualRatesLoading, error: manualRatesError,
 const manualRateSaving = ref(false)
 const manualRateError = ref('')
 
-function emptyManualRateForm(toCode: string) {
+const quoteDate = computed(() => {
+  const date = route.query.quoteDate
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return ''
+  return localDateStr(parseDate(date)) === date ? date : ''
+})
+
+function emptyManualRateForm(toCode: string, historicalDate = '') {
   return {
     to_code: toCode,
     rate: null as number | null,
-    valid_from: localDateStr(),
-    valid_to: '',
+    valid_from: historicalDate || localDateStr(),
+    valid_to: historicalDate,
   }
 }
 
@@ -228,10 +289,11 @@ const manualRateTargets = computed(() =>
 
 watch(manualRateForm, () => { manualRateError.value = '' }, { deep: true })
 
-async function openManualRatesModal(c: Currency) {
+async function openManualRatesModal(c: Currency, requestedTarget?: string, historicalDate = '') {
   manualRateModalCurrency.value = c
-  const target = manualRateTargets.value.find(target => target.code === baseCurrencyCode.value)
-  manualRateForm.value = emptyManualRateForm(target?.code ?? manualRateTargets.value[0]?.code ?? '')
+  const target = manualRateTargets.value.find(target => target.code === requestedTarget)
+    ?? manualRateTargets.value.find(target => target.code === baseCurrencyCode.value)
+  manualRateForm.value = emptyManualRateForm(target?.code ?? manualRateTargets.value[0]?.code ?? '', historicalDate)
   manualRateError.value = ''
   showRateHistory.value = false
   rateHistory.value = null
@@ -277,7 +339,7 @@ async function saveManualRate() {
     manualRateSaving.value = false
   }
 
-  manualRateForm.value = emptyManualRateForm(manualRateForm.value.to_code)
+  manualRateForm.value = emptyManualRateForm(manualRateForm.value.to_code, quoteDate.value)
   manualRateError.value = ''
   await Promise.all([loadManualRates(), loadAllRates()])
 }
@@ -301,9 +363,11 @@ function toggleRateHistory() {
   if (showRateHistory.value) loadRateHistory()
 }
 
-watch([() => route.query.openRates, () => refs.currencies], ([id]) => {
+watch([() => route.query.openRates, () => route.query.to, quoteDate, () => refs.currencies], ([id, to, date], previous) => {
   const currency = refs.currencyById(Number(id))
-  if (currency && manualRateModalCurrency.value?.id !== currency.id) openManualRatesModal(currency)
+  if (currency && (manualRateModalCurrency.value?.id !== currency.id || to !== previous[1] || date !== previous[2])) {
+    openManualRatesModal(currency, typeof to === 'string' ? to : undefined, date)
+  }
 }, { immediate: true })
 
 function closeManualRatesModal() {
@@ -315,6 +379,8 @@ function closeManualRatesModal() {
   if (route.query.openRates !== undefined) {
     const query = { ...route.query }
     delete query.openRates
+    delete query.to
+    delete query.quoteDate
     router.replace({ query })
   }
 }
@@ -345,18 +411,24 @@ async function saveEditLocation() {
 }
 
 const newAccount = ref({ storage_location_id: 0, currency_id: 0 })
+watch(() => refs.storageLocations, locations => {
+  if (!locations.some(location => location.id === newAccount.value.storage_location_id)) {
+    newAccount.value.storage_location_id = locations.length === 1 ? locations[0]!.id : 0
+  }
+}, { immediate: true })
 const availableAccountCurrencies = computed(() => {
   const locationId = newAccount.value.storage_location_id
   const tracked = new Set(refs.storageAccounts.filter(account => account.storage_location_id === locationId).map(account => account.currency_id))
   return refs.currencies.filter(currency => !tracked.has(currency.id))
 })
 watch(availableAccountCurrencies, currencies => {
-  if (!currencies.some(currency => currency.id === newAccount.value.currency_id)) newAccount.value.currency_id = 0
-})
+  if (!currencies.some(currency => currency.id === newAccount.value.currency_id)) {
+    newAccount.value.currency_id = currencies.length === 1 ? currencies[0]!.id : 0
+  }
+}, { immediate: true })
 const canAddAccount = computed(() => !!newAccount.value.storage_location_id && !!newAccount.value.currency_id)
 const accountHint = computed(() => {
-  if (!refs.storageLocations.length) return 'Add a storage location first.'
-  if (!refs.currencies.length) return 'Add a currency first.'
+  if (!accountSetupReady.value) return 'Each account needs a currency and a location, such as a bank or cash wallet.'
   if (!availableAccountCurrencies.value.length) return 'This location already has an account in every currency you track.'
   return 'Choose a location and currency to add an account.'
 })
@@ -366,8 +438,7 @@ async function addAccount() {
     warnIncomplete('Pick both a storage location and a currency first.')
     return
   }
-  await accountCrud.add(newAccount.value)
-  newAccount.value = { storage_location_id: 0, currency_id: 0 }
+  await accountCrud.add({ ...newAccount.value })
 }
 const deleteAccount = (id: number) => accountCrud.remove(id)
 
@@ -401,7 +472,7 @@ async function saveEditSource() {
 <template>
   <div class="sections">
   <BaseCard class="ref-tabs-card">
-    <div class="segmented ref-tabs" role="group" aria-label="Reference sections">
+    <div class="segmented ref-tabs" role="group" aria-label="Account and currency settings">
       <button
         v-for="t in REF_TABS"
         :key="t.id"
@@ -413,7 +484,11 @@ async function saveEditSource() {
     </div>
   </BaseCard>
 
-  <div class="ref-pane">
+  <BaseCard v-if="refs.error" role="alert">
+    <div class="row-between"><span>{{ refs.error }}</span><BaseButton size="sm" @click="fetchAll">Retry</BaseButton></div>
+  </BaseCard>
+  <BaseCard v-else-if="!refs.loaded" role="status">Loading accounts and currencies…</BaseCard>
+  <div v-else class="ref-pane">
 
     <BaseCard v-if="activeTab === 'currencies'" data-onboarding="currencies-section" title="Currencies">
       <div class="base-currency-row">
@@ -426,24 +501,30 @@ async function saveEditSource() {
         </RouterLink>
       </div>
 
-      <div class="settings-item-row">
+      <form class="settings-item-row" @submit.prevent="addCurrency">
         <template v-if="addMode === 'catalog'">
-          <div class="catalog-autocomplete" @focusout="onCatalogFocusOut" @keydown.esc="showCatalogDropdown = false">
+          <div class="catalog-autocomplete" @focusout="onCatalogFocusOut" @keydown.esc="closeCatalogDropdown">
             <input
+              ref="catalogInput"
               v-model="catalogSearch"
               class="form-input-sm"
               placeholder="Search currency (e.g. USD, Euro)"
               :aria-busy="catalogLoading"
               aria-label="Search currencies"
               @focus="onCatalogInputFocus"
-              @input="selectedCatalog = null"
+              @input="onCatalogInput"
+              @keydown.enter="chooseCatalogMatch"
+              @keydown.down.prevent="catalogResults?.querySelector('button')?.focus()"
             />
-            <div v-if="showCatalogDropdown && filteredCatalog.length" class="catalog-dropdown">
+            <div v-if="showCatalogDropdown" ref="catalogResults" class="autocomplete">
+              <p v-if="catalogMessage" role="status" class="catalog-message">{{ catalogMessage }}</p>
+              <button v-if="catalogError" type="button" class="autocomplete-item" @click="fetchCatalog">Retry search</button>
+              <button v-if="catalogMessage && !catalogLoading && (catalog || catalogError)" type="button" class="autocomplete-item" @click="switchToCustom">Add custom currency</button>
               <button
                 v-for="item in filteredCatalog"
                 :key="item.id"
                 type="button"
-                class="catalog-dropdown-item"
+                class="autocomplete-item"
                 @click="selectCatalogItem(item)"
               >
                 <span class="catalog-item-code">{{ item.code }}</span>
@@ -455,15 +536,16 @@ async function saveEditSource() {
               </button>
             </div>
           </div>
-          <BaseButton variant="primary" size="sm" :disabled="!canAddCurrency" :loading="currencySaving" @click="addCurrency">Add</BaseButton>
+          <BaseButton type="submit" variant="primary" size="sm" :disabled="!canAddCurrency" :loading="currencySaving">Add currency</BaseButton>
         </template>
         <template v-else>
-          <input v-model="newCustom.code" aria-label="Currency code" maxlength="10" placeholder="Code (USD)" class="form-input-sm input-grow" />
+          <input ref="customCodeInput" v-model="newCustom.code" aria-label="Currency code" :aria-invalid="!!existingCustomCode" :aria-describedby="existingCustomCode ? 'existing-currency-hint' : undefined" maxlength="10" placeholder="Code (USD)" class="form-input-sm input-grow" />
           <input v-model="newCustom.symbol" aria-label="Currency symbol" maxlength="5" placeholder="Symbol ($)" class="form-input-sm input-symbol" />
           <input v-model="newCustom.name" aria-label="Currency name" maxlength="100" placeholder="Name (optional)" class="form-input-sm input-grow" />
-          <BaseButton variant="primary" size="sm" :disabled="!canAddCurrency" :loading="currencySaving" @click="addCurrency">Add</BaseButton>
+          <BaseButton type="submit" variant="primary" size="sm" :disabled="!canAddCurrency" :loading="currencySaving">Add currency</BaseButton>
         </template>
-      </div>
+      </form>
+      <p v-if="addMode === 'custom' && existingCustomCode" id="existing-currency-hint" class="field-error">{{ existingCustomCode.code }} is already in your currencies.</p>
 
       <div class="add-mode-toggle">
         <button v-if="addMode === 'catalog'" type="button" class="mode-link" @click="switchToCustom">
@@ -514,29 +596,33 @@ async function saveEditSource() {
             <div class="currency-item-actions">
               <button
                 type="button"
-                class="rates-btn"
+                class="btn btn--sm"
                 :aria-label="`Manage exchange rates for ${c.code}`"
                 title="Manage manual exchange rates"
                 @click="openManualRatesModal(c)"
-              >Rates</button>
-              <EditDeleteActions @edit="openEditCurrency(c)" @confirm="deleteCurrency(c.id)" />
+              >Exchange rates</button>
+              <EditDeleteActions :item-name="c.code" @edit="openEditCurrency(c)" @confirm="deleteCurrency(c.id)" />
             </div>
           </template>
         </div>
       </TransitionGroup>
+      <RouterLink v-if="setupLink" class="btn btn--sm setup-link" :to="setupLink.to">{{ setupLink.label }} <span aria-hidden="true">→</span></RouterLink>
     </BaseCard>
 
     <SettingsSection
       v-if="activeTab === 'locations'"
       data-onboarding="storage-locations-section"
-      title="Storage Locations"
+      title="Locations"
+      add-label="Add location"
+      :add-loading="locationCrud.adding.value"
+      :next-action="setupLink"
       :items="refs.storageLocations"
       :add-disabled="!canAddLocation"
-      add-hint="Enter a location name to add it."
+      add-hint="Where do you keep money? Add your bank, cash wallet or brokerage."
       @add="addLocation"
     >
       <template #add-form>
-        <input v-model="newLocation" placeholder="Name" class="form-input-sm input-grow" aria-label="Storage location name" />
+        <input v-model="newLocation" placeholder="e.g. Cash wallet" class="form-input-sm input-grow" aria-label="Location name" />
       </template>
       <template #default="{ item: l }">
         <template v-if="editingLocation?.id === l.id">
@@ -548,7 +634,7 @@ async function saveEditSource() {
         </template>
         <template v-else>
           <span>{{ l.name }}</span>
-          <EditDeleteActions @edit="openEditLocation(l)" @confirm="deleteLocation(l.id)" />
+          <EditDeleteActions :item-name="l.name" @edit="openEditLocation(l)" @confirm="deleteLocation(l.id)" />
         </template>
       </template>
     </SettingsSection>
@@ -556,13 +642,16 @@ async function saveEditSource() {
     <SettingsSection
       v-if="activeTab === 'accounts'"
       data-onboarding="storage-accounts-section"
-      title="Storage Accounts"
+      title="Accounts"
+      add-label="Add account"
+      :add-loading="accountCrud.adding.value"
+      :next-action="setupLink"
       :items="refs.storageAccounts"
       :add-disabled="!canAddAccount"
       :add-hint="accountHint"
       @add="addAccount"
     >
-      <template #add-form>
+      <template v-if="accountSetupReady" #add-form>
         <select v-model.number="newAccount.storage_location_id" class="form-input-sm input-grow" aria-label="Storage location">
           <option :value="0" disabled>Location</option>
           <option v-for="l in refs.storageLocations" :key="l.id" :value="l.id">{{ l.name }}</option>
@@ -574,21 +663,24 @@ async function saveEditSource() {
       </template>
       <template #default="{ item: a }">
         <span>{{ refs.storageAccountLabel(a) }}</span>
-        <BaseConfirmButton @confirm="deleteAccount(a.id)" />
+        <BaseConfirmButton :item-name="refs.storageAccountLabel(a)" @confirm="deleteAccount(a.id)" />
       </template>
     </SettingsSection>
 
     <SettingsSection
       v-if="activeTab === 'income'"
       data-onboarding="income-sources-section"
-      title="Income Sources"
+      title="Income sources"
+      add-label="Add source"
+      :add-loading="sourceCrud.adding.value"
+      :next-action="setupLink"
       :items="refs.incomeSources"
       :add-disabled="!canAddSource"
-      add-hint="Enter an income source name to add it."
+      add-hint="Group income by where it comes from, such as a salary, freelance work or dividends."
       @add="addSource"
     >
       <template #add-form>
-        <input v-model="newSource" placeholder="Name" class="form-input-sm input-grow" aria-label="Income source name" />
+        <input v-model="newSource" placeholder="e.g. Salary" class="form-input-sm input-grow" aria-label="Income source name" />
       </template>
       <template #default="{ item: s }">
         <template v-if="editingSource?.id === s.id">
@@ -600,7 +692,7 @@ async function saveEditSource() {
         </template>
         <template v-else>
           <span>{{ s.name }}</span>
-          <EditDeleteActions @edit="openEditSource(s)" @confirm="deleteSource(s.id)" />
+          <EditDeleteActions :item-name="s.name" @edit="openEditSource(s)" @confirm="deleteSource(s.id)" />
         </template>
       </template>
     </SettingsSection>
@@ -618,7 +710,8 @@ async function saveEditSource() {
     @close="closeManualRatesModal"
     @submit="saveManualRate"
   >
-    <div class="manual-rate-form">
+    <div v-if="manualRateTargets.length" class="manual-rate-form">
+      <p v-if="quoteDate" class="catalog-message">This report needs a rate for {{ fmtDate(quoteDate) }}. Extend the dates if the same rate applies longer.</p>
       <div class="form-row">
         <div class="form-field">
           <label class="form-label" for="manual-rate-from">From</label>
@@ -631,7 +724,6 @@ async function saveEditSource() {
         </div>
         <div class="form-field">
           <label class="form-label" for="manual-rate-to">To</label>
-          <p v-if="!manualRateTargets.length" class="muted">Add a second currency to set a rate.</p>
           <select id="manual-rate-to" v-model="manualRateForm.to_code" class="form-input-sm">
             <option v-for="c in manualRateTargets" :key="c.code" :value="c.code">
               {{ c.code }}<template v-if="c.name"> — {{ c.name }}</template>
@@ -639,7 +731,7 @@ async function saveEditSource() {
           </select>
         </div>
         <div class="form-field">
-          <label class="form-label" for="manual-rate-value">Rate</label>
+          <label class="form-label" for="manual-rate-value">{{ manualRateForm.to_code }} per 1 {{ manualRateModalCurrency?.code }}</label>
           <input
             id="manual-rate-value"
             v-model="manualRateForm.rate"
@@ -663,6 +755,10 @@ async function saveEditSource() {
       </div>
       <p v-if="manualRateError" class="error-msg" role="alert">{{ manualRateError }}</p>
     </div>
+    <div v-else class="manual-rate-form">
+      <p class="muted">Add a second currency to set the exchange rate between them.</p>
+      <BaseButton size="sm" @click="addRateCurrency">Add a currency</BaseButton>
+    </div>
 
     <div v-if="manualRatesLoading" class="manual-rates-loading">Loading rates...</div>
     <p v-else-if="manualRatesError" class="field-error" role="alert">{{ manualRatesError }}</p>
@@ -676,7 +772,7 @@ async function saveEditSource() {
         <span class="manual-rate-pair">{{ mr.from_code }} → {{ mr.to_code }}</span>
         <span class="manual-rate-value">{{ fmtRate(Number(mr.rate)) }} {{ mr.to_code }}</span>
         <span class="manual-rate-dates">{{ mr.valid_from }}<template v-if="mr.valid_to"> – {{ mr.valid_to }}</template></span>
-        <BaseConfirmButton @confirm="deleteManualRate(mr.id)" />
+        <BaseConfirmButton :item-name="`${mr.from_code} → ${mr.to_code} rate from ${mr.valid_from}`" @confirm="deleteManualRate(mr.id)" />
       </div>
     </div>
     <div v-else class="manual-rates-empty">No manual rates yet.</div>
@@ -736,39 +832,11 @@ async function saveEditSource() {
   width: 100%;
 }
 
-.catalog-dropdown {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: 10px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.10);
-  z-index: 100;
-  max-height: 240px;
-  overflow-y: auto;
-}
-
-.catalog-dropdown-item {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  width: 100%;
-  padding: 0.45rem 0.75rem;
-  background: none;
-  border: none;
-  cursor: pointer;
-  text-align: left;
-  font-size: 0.82rem;
-  color: var(--text-primary);
-  transition: background 0.1s;
-}
-
-@media (hover: hover) {
-  .catalog-dropdown-item:hover {
-    background: rgba(var(--color-accent-rgb), 0.07);
-  }
+.catalog-message {
+  padding: 8px 10px;
+  line-height: 1.5;
+  font-size: 13px;
+  color: var(--ink-2);
 }
 
 .catalog-item-code {
@@ -800,32 +868,29 @@ async function saveEditSource() {
   font-size: 0.65rem;
   font-weight: 600;
   letter-spacing: 0.03em;
+  border: 1px solid var(--glass-edge);
   text-transform: lowercase;
   flex-shrink: 0;
 }
 
 .currency-type-badge--fiat {
-  background: rgba(var(--color-accent-rgb), 0.12);
-  color: var(--color-accent);
-  border: 1px solid rgba(var(--color-accent-rgb), 0.30);
+  background: var(--glass-accent);
+  color: var(--accent-ink);
 }
 
 .currency-type-badge--crypto {
-  background: rgba(76, 190, 203, 0.12);
-  color: var(--color-cyan);
-  border: 1px solid rgba(76, 190, 203, 0.30);
+  background: color-mix(in srgb, var(--color-cyan) 18%, var(--glass-control));
+  color: color-mix(in srgb, var(--ink) 70%, var(--color-cyan));
 }
 
 .currency-type-badge--custom {
-  background: rgba(224, 184, 74, 0.12);
-  color: #b45309;
-  border: 1px solid rgba(224, 184, 74, 0.30);
+  background: var(--glass-warning);
+  color: var(--warning-ink);
 }
 
 .currency-type-badge--catalog {
-  background: rgba(74, 170, 128, 0.10);
-  color: var(--color-income);
-  border: 1px solid rgba(74, 170, 128, 0.25);
+  background: var(--glass-income);
+  color: var(--income-ink);
 }
 
 .rate-status-icon {
@@ -835,11 +900,11 @@ async function saveEditSource() {
 }
 
 .rate-status-icon--stale {
-  color: var(--color-warning);
+  color: var(--warning-ink);
 }
 
 .rate-status-icon--missing {
-  color: var(--color-expense);
+  color: var(--expense-ink);
 }
 
 .base-currency-row {
@@ -868,31 +933,31 @@ async function saveEditSource() {
 .base-currency-link {
   margin-left: auto;
   font-size: 0.78rem;
-  color: var(--color-accent);
+  color: var(--accent-ink);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 @media (hover: hover) {
   .base-currency-link:hover {
-    color: var(--color-accent-light);
+    text-decoration-thickness: 2px;
   }
 }
 
 .currency-rate-inline {
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
-  color: var(--text-placeholder);
+  color: var(--ink-2);
   white-space: nowrap;
   letter-spacing: 0.01em;
 }
 
 .currency-rate-inline--stale {
-  color: var(--color-warning);
+  color: var(--warning-ink);
 }
 
 .currency-rate-inline--missing {
-  color: var(--color-expense);
+  color: var(--expense-ink);
 }
 
 .currency-item-info {
@@ -936,25 +1001,6 @@ async function saveEditSource() {
   flex-shrink: 0;
 }
 
-.rates-btn {
-  padding: 0.2rem 0.6rem;
-  font-size: 0.75rem;
-  font-weight: 500;
-  border-radius: 6px;
-  border: 1px solid var(--card-border);
-  background: rgba(var(--color-accent-rgb), 0.08);
-  color: var(--color-accent);
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
-}
-
-@media (hover: hover) {
-  .rates-btn:hover {
-    background: rgba(var(--color-accent-rgb), 0.15);
-    border-color: rgba(var(--color-accent-rgb), 0.40);
-  }
-}
-
 .add-mode-toggle {
   margin-top: 0.4rem;
   margin-bottom: 0.5rem;
@@ -965,7 +1011,7 @@ async function saveEditSource() {
   border: none;
   padding: 0;
   font-size: 0.78rem;
-  color: var(--color-accent);
+  color: var(--accent-ink);
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -973,7 +1019,7 @@ async function saveEditSource() {
 
 @media (hover: hover) {
   .mode-link:hover {
-    color: var(--color-accent-light);
+    text-decoration-thickness: 2px;
   }
 }
 
@@ -1054,7 +1100,7 @@ async function saveEditSource() {
 .manual-rates-loading,
 .manual-rates-empty {
   font-size: 0.82rem;
-  color: var(--text-placeholder);
+  color: var(--ink-2);
   margin-top: 0.5rem;
   padding-top: 0.5rem;
   border-top: 1px solid var(--card-border);
@@ -1071,7 +1117,7 @@ async function saveEditSource() {
   border: none;
   padding: 0;
   font-size: 0.78rem;
-  color: var(--color-accent);
+  color: var(--accent-ink);
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -1079,7 +1125,7 @@ async function saveEditSource() {
 
 @media (hover: hover) {
   .rate-history-toggle:hover {
-    color: var(--color-accent-light);
+    text-decoration-thickness: 2px;
   }
 }
 
@@ -1111,6 +1157,22 @@ async function saveEditSource() {
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
   min-width: 4rem;
+}
+
+@media (max-width: 640px) {
+  .ref-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-radius: var(--r-inner);
+  }
+  .ref-tabs button { border-radius: var(--r-chip); }
+  .ref-pane :deep(.settings-item-row) { flex-wrap: wrap; }
+  .ref-pane :deep(.settings-item-row > .input-grow) { flex: 1 1 9rem; }
+  .currency-item-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+  .currency-item-actions .btn { padding-inline: 8px; }
+  .ref-pane :deep(.settings-item) { gap: 8px; flex-wrap: wrap; }
+  .currency-item-info { min-width: min(100%, 11ch); }
+  .settings-item > .input-grow { flex: 1 1 10rem; }
 }
 
 </style>

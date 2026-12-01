@@ -77,20 +77,23 @@ watch(
 
 .notif-card {
   pointer-events: all;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
+  background: var(--glass-raised);
+  background-image: var(--glass-sheen);
+  border: 1px solid var(--glass-edge);
   border-radius: var(--radius-card);
   padding: 14px 16px;
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
 }
 
-.notif-card--info    .notif-icon { color: var(--color-accent); }
-.notif-card--success .notif-icon { color: var(--color-income); }
-.notif-card--warning .notif-icon { color: var(--color-warning); }
-.notif-card--error   .notif-icon { color: var(--color-expense); }
+.notif-card--info    .notif-icon { color: var(--accent-ink); }
+.notif-card--success .notif-icon { color: var(--income-ink); }
+.notif-card--warning .notif-icon { color: var(--warning-ink); }
+.notif-card--error   .notif-icon { color: var(--expense-ink); }
 
 .notif-icon {
   flex-shrink: 0;
@@ -100,6 +103,7 @@ watch(
 .notif-body {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .notif-title {
@@ -119,7 +123,7 @@ watch(
 .notif-action {
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--color-accent);
+  color: var(--accent-ink);
   background: none;
   border: none;
   padding: 0;
@@ -130,17 +134,17 @@ watch(
 
 @media (hover: hover) {
   .notif-action:hover {
-    color: var(--color-accent-light);
+    text-decoration-thickness: 2px;
   }
 }
 
 .notif-close {
   flex-shrink: 0;
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
-  border: 1px solid var(--card-border);
-  background: transparent;
+  border: 1px solid var(--glass-edge);
+  background: var(--glass-control);
   color: var(--text-secondary);
   cursor: pointer;
   display: flex;
@@ -151,11 +155,7 @@ watch(
 
 @media (hover: hover) {
   .notif-close:hover {
-    background: rgba(0, 0, 0, 0.06);
-  }
-
-  [data-theme="dark"] .notif-close:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--glass-selected);
   }
 }
 
@@ -180,6 +180,7 @@ watch(
 }
 
 @media (max-width: 640px) {
+  .notif-close { width: 44px; height: 44px; }
   .notifications-stack {
     bottom: calc(var(--bottom-nav-height) + 16px + var(--safe-bottom));
     right: calc(12px + var(--safe-right));

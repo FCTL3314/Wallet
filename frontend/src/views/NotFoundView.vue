@@ -42,7 +42,7 @@ const route = useRoute()
   width: 60px;
   height: 60px;
   border-radius: var(--r-pill);
-  background: var(--accent-soft);
+  background: var(--glass-accent);
   color: var(--accent-ink);
   margin-bottom: 6px;
 }
@@ -67,7 +67,7 @@ const route = useRoute()
   font-size: 13px;
   padding: 2px 6px;
   border-radius: var(--r-chip);
-  background: var(--surface-2);
+  background: var(--glass-control);
   color: var(--ink);
   overflow-wrap: anywhere;
 }

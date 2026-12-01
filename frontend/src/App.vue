@@ -5,10 +5,10 @@ import { useAuthStore } from './stores/auth'
 import { useReferencesStore } from './stores/references'
 import { useThemeStore } from './stores/theme'
 import { useNotificationsStore } from './stores/notifications'
-import { useOnboardingStore } from './stores/onboarding'
+import { useLoadingStore } from './stores/loading'
 import { getErrorMessage } from './api/errors'
 import { PhCaretDown, PhGear, PhSignOut } from '@phosphor-icons/vue'
-import { NAV_ITEMS } from './router'
+import { NAV_ITEMS, restorePageScroll } from './router'
 import TheBottomNav from './components/TheBottomNav.vue'
 import TheAppFooter from './components/TheAppFooter.vue'
 import OnboardingGuide from './components/OnboardingGuide.vue'
@@ -20,10 +20,8 @@ const auth = useAuthStore()
 const refs = useReferencesStore()
 const router = useRouter()
 const route = useRoute()
-const pageEyebrow = computed(() => (route.meta.eyebrow as string | undefined) ?? '')
-const pageTitle = computed(() => (route.meta.title as string | undefined) ?? '')
 const notifications = useNotificationsStore()
-const onboarding = useOnboardingStore()
+const loading = useLoadingStore()
 const showAppShell = computed(() => auth.isAuthenticated && !route.meta.guest && !route.meta.public)
 
 const userEmail = computed(() => auth.user?.email ?? '')
@@ -50,32 +48,7 @@ onMounted(async () => {
       duration: 0,
     })
   }
-  checkOnboardingNotification()
 })
-
-function checkOnboardingNotification() {
-  if (sessionStorage.getItem('onboarding-notif-shown')) return
-  const user = auth.user
-  if (!user || user.onboarding_completed) return
-  const registeredAt = new Date(user.created_at)
-  const daysSinceRegistration = (Date.now() - registeredAt.getTime()) / (1000 * 60 * 60 * 24)
-  if (daysSinceRegistration > 7) return
-
-  sessionStorage.setItem('onboarding-notif-shown', '1')
-  setTimeout(() => {
-    if (auth.user?.id !== user.id || onboarding.completed || onboarding.active) return
-    notifications.add({
-      type: 'info',
-      title: 'Complete your setup',
-      message: 'Start the quick onboarding guide to set up your first account and currencies.',
-      duration: 0,
-      action: {
-        label: 'Start guide',
-        handler: () => onboarding.start(),
-      },
-    })
-  }, 2000)
-}
 
 function menuItems(): HTMLElement[] {
   return Array.from(menuPanel.value?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
@@ -131,6 +104,9 @@ watch(menuOpen, async (open) => {
 })
 
 watch(() => route.fullPath, () => closeMenu())
+watch(() => loading.isLoading, (busy) => {
+  if (!busy) requestAnimationFrame(() => restorePageScroll(route.path, loading.isLoading))
+})
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown)
@@ -159,10 +135,10 @@ async function logout() {
 
   <div v-if="showAppShell" class="app-layout">
     <header class="app-header">
-      <span class="header-brand">
-        <span class="brand-mark">W</span>
+      <RouterLink to="/" class="header-brand" aria-label="Wallet dashboard">
+        <span class="brand-mark" aria-hidden="true">W</span>
         <span>Wallet</span>
-      </span>
+      </RouterLink>
       <nav class="header-nav" aria-label="Main navigation">
         <RouterLink
           v-for="item in NAV_ITEMS"
@@ -171,8 +147,9 @@ async function logout() {
           :title="item.label"
           :aria-label="item.label"
         >
-          <component :is="item.icon" weight="bold" />
-          <span class="nav-label">{{ item.label }}</span>
+          <component :is="item.icon" weight="duotone" aria-hidden="true" />
+          <span class="nav-label" :class="{ 'nav-label--long': item.shortLabel !== item.label }">{{ item.label }}</span>
+          <span v-if="item.shortLabel !== item.label" class="nav-label-short">{{ item.shortLabel }}</span>
         </RouterLink>
       </nav>
       <div ref="menuRoot" class="header-user">
@@ -228,9 +205,9 @@ async function logout() {
     </header>
     <main class="main-content">
       <RouterView v-slot="{ Component, route: page }">
-        <Transition name="page" mode="out-in">
+        <Transition name="page" mode="out-in" @after-enter="restorePageScroll(page.path, loading.isLoading, true)">
           <div v-if="Component" :key="page.path">
-            <PageHead v-if="pageTitle" :eyebrow="pageEyebrow" :title="pageTitle" />
+            <PageHead v-if="page.meta.title" :title="page.meta.title" :description="page.meta.description" />
             <component :is="Component" />
           </div>
         </Transition>

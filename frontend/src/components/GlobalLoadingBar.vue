@@ -62,11 +62,11 @@ const barClass = computed(() => ({
   width: 0%;
   background: linear-gradient(
     90deg,
-    rgba(var(--color-accent-rgb), 0.6),
-    rgb(var(--color-accent-rgb)),
-    rgba(var(--color-accent-rgb), 0.6)
+    color-mix(in srgb, var(--accent) 60%, transparent),
+    var(--accent),
+    color-mix(in srgb, var(--accent) 60%, transparent)
   );
-  box-shadow: 0 0 8px rgba(var(--color-accent-rgb), 0.55);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
   border-radius: 0 2px 2px 0;
   transition: width 0.3s ease;
 }

@@ -17,8 +17,10 @@ withDefaults(defineProps<{
   title: string
   closeLabel?: string
   doneDisabled?: boolean
+  showDone?: boolean
 }>(), {
   closeLabel: 'Done',
+  showDone: true,
 })
 
 const open = defineModel<boolean>({ required: true })
@@ -147,7 +149,6 @@ onBeforeUnmount(detach)
           :aria-labelledby="titleId"
           tabindex="-1"
         >
-          <span class="bottom-sheet-grip" aria-hidden="true" />
           <header class="bottom-sheet-head">
             <h2 :id="titleId" class="bottom-sheet-title">{{ title }}</h2>
             <button
@@ -163,7 +164,7 @@ onBeforeUnmount(detach)
           <div class="bottom-sheet-body">
             <slot />
           </div>
-          <div class="bottom-sheet-foot">
+          <div v-if="showDone" class="bottom-sheet-foot">
             <button type="button" class="btn btn--primary bottom-sheet-done" :disabled="doneDisabled" @click="close">
               {{ closeLabel }}
             </button>
@@ -180,41 +181,33 @@ onBeforeUnmount(detach)
   inset: 0;
   z-index: 200;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
+  justify-content: center;
   background: rgba(28, 29, 26, 0.45);
-  backdrop-filter: var(--blur-overlay);
-  -webkit-backdrop-filter: var(--blur-overlay);
 }
 
 .bottom-sheet {
-  width: 100%;
-  max-width: 100%;
+  width: min(760px, calc(100vw - 48px - var(--safe-left) - var(--safe-right)));
   max-height: 88vh;
+  max-height: 88dvh;
   display: flex;
   flex-direction: column;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-bottom: 0;
-  border-radius: var(--r-card) var(--r-card) 0 0;
-  box-shadow: var(--shadow-lg);
-  padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  background: var(--glass-raised);
+  background-image: var(--glass-sheen);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-card);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  padding: 16px 24px 24px;
   outline: none;
-}
-
-.bottom-sheet-grip {
-  width: 38px;
-  height: 4px;
-  border-radius: var(--r-pill);
-  background: var(--hairline-strong);
-  align-self: center;
-  flex: 0 0 auto;
 }
 
 .bottom-sheet-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 0 12px;
+  padding: 0 0 10px;
   flex: 0 0 auto;
 }
 
@@ -223,7 +216,7 @@ onBeforeUnmount(detach)
   min-width: 0;
   margin: 0;
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 600;
   color: var(--ink);
   overflow: hidden;
@@ -233,13 +226,13 @@ onBeforeUnmount(detach)
 
 .bottom-sheet-dismiss {
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
   border-radius: var(--r-pill);
-  border: 1px solid var(--hairline);
-  background: var(--surface-2);
+  border: 1px solid var(--glass-edge);
+  background: var(--glass-control);
   color: var(--ink-2);
   cursor: pointer;
   touch-action: manipulation;
@@ -271,7 +264,7 @@ onBeforeUnmount(detach)
 
 @media (hover: hover) {
   .bottom-sheet-dismiss:hover {
-    background: var(--surface-hover);
+    background: var(--glass-selected);
     color: var(--ink);
   }
 }
@@ -293,7 +286,18 @@ onBeforeUnmount(detach)
 
 .bottom-sheet-enter-from .bottom-sheet,
 .bottom-sheet-leave-to .bottom-sheet {
-  transform: translateY(100%);
+  transform: translateY(8px) scale(.98);
+}
+
+@media (max-width: 640px) {
+  .bottom-sheet-overlay { align-items: flex-end; }
+  .bottom-sheet {
+    width: 100%;
+    border-bottom: 0;
+    border-radius: var(--r-card) var(--r-card) 0 0;
+    padding: 10px calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left));
+  }
+  .bottom-sheet-enter-from .bottom-sheet, .bottom-sheet-leave-to .bottom-sheet { transform: translateY(100%); }
 }
 
 @media (prefers-reduced-motion: reduce) {

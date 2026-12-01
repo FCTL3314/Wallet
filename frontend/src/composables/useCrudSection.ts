@@ -1,3 +1,4 @@
+import { ref } from 'vue'
 import { useNotificationsStore } from '../stores/notifications'
 
 interface CrudOptions {
@@ -18,15 +19,22 @@ export function useCrudSection<TCreate>(
 ) {
   const notifications = useNotificationsStore()
   const entityName = options.entityName ?? DEFAULT_ENTITY_NAME
+  const adding = ref(false)
 
   function notifySuccess(message: string) {
     notifications.add({ type: 'success', title: 'Success', message })
   }
 
   async function add(data: TCreate) {
-    await api.create(data)
-    await afterMutate()
-    notifySuccess(options.addSuccessMessage ?? `${entityName} added`)
+    if (adding.value) return
+    adding.value = true
+    try {
+      await api.create(data)
+      await afterMutate()
+      notifySuccess(options.addSuccessMessage ?? `${entityName} added`)
+    } finally {
+      adding.value = false
+    }
   }
 
   async function remove(id: number) {
@@ -35,5 +43,5 @@ export function useCrudSection<TCreate>(
     notifySuccess(options.removeSuccessMessage ?? `${entityName} deleted`)
   }
 
-  return { add, remove }
+  return { add, adding, remove }
 }

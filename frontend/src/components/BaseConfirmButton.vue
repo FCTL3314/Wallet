@@ -93,6 +93,8 @@ function onAfterEnter() {
 
 .confirm-actions {
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
@@ -100,6 +102,9 @@ function onAfterEnter() {
 
 .confirm-prompt {
   display: flex;
+  min-width: 0;
+  max-width: 18rem;
+  overflow-wrap: anywhere;
   flex-direction: column;
   gap: 2px;
   text-align: right;
@@ -109,7 +114,7 @@ function onAfterEnter() {
   font-size: 12px;
   font-weight: 500;
   color: var(--ink);
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .confirm-warning {
@@ -137,12 +142,10 @@ function onAfterEnter() {
     min-width: 0;
   }
 
-  .confirm-prompt-text { white-space: normal; }
-
   .confirm-warning { max-width: none; }
 
   .confirm-actions .btn {
-    min-width: 96px;
+    min-width: min(96px, 100%);
     justify-content: center;
   }
 }

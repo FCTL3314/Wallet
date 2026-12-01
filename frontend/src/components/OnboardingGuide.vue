@@ -52,36 +52,36 @@ interface HighlightRect {
 const steps: OnboardingStep[] = [
   {
     icon: PhWallet,
-    title: 'Welcome to Wallet!',
-    description: 'Wallet helps you track your income, monitor account balances, and plan your budget — all in one place. This quick guide will walk you through the main features.',
-    tip: 'The setup only takes a few minutes. Follow the steps in order for the best experience.',
+    title: 'Set up your wallet',
+    description: 'See how to create an account, record income and track your balance over time.',
+    tip: 'Choose “Try this step” to use the page. Resume the guide whenever you’re ready.',
     location: null,
     target: null,
     isModal: true,
   },
   {
     icon: PhCurrencyDollar,
-    title: 'Add Your Currencies',
-    description: 'Start with the currencies you actually use. Every account, income entry and balance is tied to one, and the currency marked as base is what your totals are converted into.',
-    tip: 'Type a name or code in the search field, pick a match from the catalog suggestions, then confirm with the Add button. For something the catalog does not cover, switch to "Add custom currency instead" and enter the code and symbol yourself.',
+    title: 'Add your currencies',
+    description: 'Each account has a currency. Wallet uses your base currency when it combines balances on the dashboard.',
+    tip: 'Search for a code or name, choose a match, then select “Add currency”. Use the custom option for a currency missing from the catalog.',
     location: { path: '/references', query: { tab: 'currencies' } },
     target: 'currencies-section',
     badge: 'Step 1',
   },
   {
     icon: PhBank,
-    title: 'Create Storage Locations',
-    description: 'Storage locations are the places where you keep money — a bank, a cash wallet, a broker, a crypto exchange. They describe the "where", not the amount.',
-    tip: 'Enter the name of the place and confirm with the Add button. Locations can be renamed or removed later from the same list.',
+    title: 'Name a location',
+    description: 'A location is a place you keep money, such as a bank, a cash wallet or a brokerage.',
+    tip: 'Enter a familiar name and select “Add location”. You can track several currencies at the same location.',
     location: { path: '/references', query: { tab: 'locations' } },
     target: 'storage-locations-section',
     badge: 'Step 2',
   },
   {
     icon: PhCreditCard,
-    title: 'Set Up Storage Accounts',
-    description: 'A storage account pairs a location with a currency — for example Chase Bank in USD. Income entries and balance snapshots are recorded against these accounts.',
-    tip: 'Pick a location and a currency, then confirm with the Add button. Create one account per currency you hold in that place.',
+    title: 'Create an account',
+    description: 'An account pairs a location with a currency. Your cash wallet in euros and your cash wallet in dollars have separate balances.',
+    tip: 'Choose the location and currency, then select “Add account”.',
     location: { path: '/references', query: { tab: 'accounts' } },
     target: 'storage-accounts-section',
     badge: 'Step 3',
@@ -90,7 +90,7 @@ const steps: OnboardingStep[] = [
     icon: PhBriefcase,
     title: 'Add Income Sources',
     description: 'Income sources describe where your money comes from — salary, freelance, dividends. You pick one every time you record income, and the Dashboard breaks your earnings down by them.',
-    tip: 'Enter a name and confirm with the Add button. Keep the list short and reusable.',
+    tip: 'Enter a name, such as Salary, and select “Add source”. You can reuse this source for each payment.',
     location: { path: '/references', query: { tab: 'income' } },
     target: 'income-sources-section',
     badge: 'Step 4',
@@ -115,27 +115,27 @@ const steps: OnboardingStep[] = [
   },
   {
     icon: PhListBullets,
-    title: 'Plan Regular Expenses',
-    description: 'Plan the costs that come back every month — rent, subscriptions, groceries — by giving each category a budgeted amount.',
-    tip: 'Use the add button in the page header, then enter the category name and the amount you budget for it each month.',
+    title: 'Plan your monthly budget',
+    description: 'Use Budget to set monthly amounts for categories such as rent, subscriptions and groceries.',
+    tip: 'Add a category and the amount you plan to spend. Wallet also shows the annual cost at that monthly rate.',
     location: { path: '/expenses' },
     target: 'add-expense-btn',
     badge: 'Step 7',
   },
   {
     icon: PhChartLine,
-    title: 'Explore the Dashboard',
-    description: 'The Dashboard is your financial overview: balance per currency, income trends, a breakdown by source, and a period summary table.',
-    tip: 'Switch between the period presets or set a custom range to zoom in on any time span.',
+    title: 'Explore the dashboard',
+    description: 'An empty dashboard shows your next setup step. After you record a balance or income, you can review trends and totals here.',
+    tip: 'Once you have data, choose a reporting period and select a row in the summary to see how its amounts were calculated.',
     location: { path: '/' },
     target: 'dashboard-period-filter',
     badge: 'Step 8',
   },
   {
     icon: PhCheckCircle,
-    title: "You're All Set!",
-    description: 'You now know everything you need to get started. Dive in and start tracking your finances!',
-    tip: 'You can replay this guide at any time from the Settings page.',
+    title: 'Back to your dashboard',
+    description: 'Open your dashboard to continue setup or review the balances and income you’ve recorded.',
+    tip: 'You can replay this guide in Settings under Help.',
     location: null,
     target: null,
     isModal: true,
@@ -360,15 +360,16 @@ async function waitForTarget(selector: string, token: number) {
 }
 
 function scrollTargetIntoView(el: Element) {
+  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
   if (!isMobile.value) {
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.scrollIntoView({ behavior, block: 'center' })
     return
   }
   const rect = el.getBoundingClientRect()
   const limit = viewport.value.height * MOBILE_TARGET_RATIO
   const desiredTop = Math.max(MOBILE_SAFE_TOP, limit - rect.height)
   const delta = rect.top - desiredTop
-  if (Math.abs(delta) > 4) window.scrollBy({ top: delta, behavior: 'smooth' })
+  if (Math.abs(delta) > 4) window.scrollBy({ top: delta, behavior })
 }
 
 async function focusPanel() {
@@ -447,17 +448,18 @@ function complete() {
   router.push('/')
 }
 
-function skip() {
-  onboarding.finish()
-}
-
 function close() {
   onboarding.finish()
 }
 
-function dismiss() {
+async function dismiss() {
+  const selector = 'input:enabled, select:enabled, button:enabled, a[href]'
+  const target = highlightedEl instanceof HTMLElement && highlightedEl.matches(selector)
+    ? highlightedEl : highlightedEl?.querySelector<HTMLElement>(selector)
   paused.value = true
   onboarding.pause()
+  await nextTick()
+  target?.focus({ preventScroll: true })
 }
 
 function resume() {
@@ -479,6 +481,21 @@ function nudge() {
 
 function handleKeydown(e: KeyboardEvent) {
   if (!onboarding.active) return
+  if (e.key === 'Tab') {
+    const panel = isModalStep.value ? cardRef.value : tooltipRef.value
+    const buttons = panel?.querySelectorAll<HTMLButtonElement>('button:not([disabled]):not([tabindex="-1"])')
+    if (!panel || !buttons?.length) return
+    const first = buttons[0]!
+    const last = buttons[buttons.length - 1]!
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault()
+      first.focus()
+    }
+    return
+  }
   if (e.key === 'Escape') {
     e.preventDefault()
     dismiss()
@@ -582,13 +599,13 @@ onUnmounted(() => {
           </div>
 
           <div class="ob-actions">
-            <button type="button" class="btn btn-secondary btn-sm ob-skip" @click="skip">Skip</button>
+            <button type="button" class="btn btn-secondary btn-sm ob-skip" @click="close">Skip tour</button>
             <div class="ob-nav-btns">
               <button v-if="!isFirst" type="button" class="btn btn-secondary btn-sm" @click="prev">
                 Previous
               </button>
               <button type="button" class="btn btn-primary btn-sm" @click="next">
-                {{ isLast ? 'Done' : 'Get Started' }}
+                {{ isLast ? 'Done' : 'Start guide' }}
               </button>
             </div>
           </div>
@@ -669,7 +686,7 @@ onUnmounted(() => {
           </div>
 
           <div class="ob-actions">
-            <button type="button" class="btn btn-secondary btn-sm ob-skip" @click="skip">Skip</button>
+            <button type="button" class="btn btn-secondary btn-sm ob-skip" @click="dismiss">Try this step</button>
             <div class="ob-nav-btns">
               <button v-if="!isFirst" type="button" class="btn btn-secondary btn-sm" @click="prev">
                 Previous
@@ -703,8 +720,6 @@ onUnmounted(() => {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.52);
-  backdrop-filter: var(--blur-overlay);
-  -webkit-backdrop-filter: var(--blur-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -712,15 +727,21 @@ onUnmounted(() => {
   padding: 16px;
 }
 
+.ob-card, .ob-tooltip, .ob-resume {
+  background: var(--glass-raised);
+  background-image: var(--glass-sheen);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+}
+
 .ob-card {
   position: relative;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
   border-radius: var(--radius-modal);
   padding: 40px 36px 32px;
   width: 100%;
   max-width: 560px;
-  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -739,8 +760,8 @@ onUnmounted(() => {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  border: 1px solid var(--card-border);
-  background: transparent;
+  border: 1px solid var(--glass-edge);
+  background: var(--glass-control);
   color: var(--text-secondary);
   cursor: pointer;
   display: flex;
@@ -752,14 +773,8 @@ onUnmounted(() => {
 
 @media (hover: hover) {
   .ob-close:hover {
-    background: rgba(0, 0, 0, 0.07);
+    background: var(--glass-selected);
     color: var(--text-primary);
-  }
-}
-
-@media (hover: hover) {
-  [data-theme="dark"] .ob-close:hover {
-    background: rgba(255, 255, 255, 0.09);
   }
 }
 
@@ -786,10 +801,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
 }
 
 .ob-resume-text {
@@ -804,9 +816,9 @@ onUnmounted(() => {
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--color-accent);
-  background: rgba(var(--color-accent-rgb), 0.10);
-  border: 1px solid rgba(var(--color-accent-rgb), 0.18);
+  color: var(--accent-ink);
+  background: var(--glass-accent);
+  border: 1px solid var(--glass-edge);
   border-radius: var(--radius-chip);
   padding: 4px 12px;
   margin-bottom: 24px;
@@ -827,14 +839,14 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   margin-bottom: 24px;
-  background: rgba(var(--color-accent-rgb), 0.10);
-  color: var(--color-accent);
+  background: var(--glass-accent);
+  color: var(--accent-ink);
   transition: background 0.25s, color 0.25s;
 }
 
 .ob-icon-wrap--success {
-  background: rgba(31, 160, 104, 0.12);
-  color: var(--color-income);
+  background: var(--glass-income);
+  color: var(--income-ink);
 }
 
 .ob-title {
@@ -856,8 +868,8 @@ onUnmounted(() => {
 
 .ob-tip {
   width: 100%;
-  background: rgba(var(--color-accent-rgb), 0.07);
-  border: 1px solid rgba(var(--color-accent-rgb), 0.14);
+  background: var(--glass-control);
+  border: 1px solid var(--glass-edge);
   border-radius: 16px;
   padding: 14px 16px;
   text-align: left;
@@ -876,7 +888,7 @@ onUnmounted(() => {
   font-weight: 700;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: var(--color-accent);
+  color: var(--accent-ink);
   margin-bottom: 6px;
 }
 
@@ -895,32 +907,35 @@ onUnmounted(() => {
 
 .ob-dots {
   display: flex;
-  gap: 7px;
-  margin-bottom: 24px;
+  gap: 2px;
+  max-width: 100%;
+  margin-bottom: 16px;
 }
 
 .ob-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(var(--color-accent-rgb), 0.20);
-  cursor: pointer;
-  padding: 0;
-  transition: background 0.2s, transform 0.2s var(--ease-spring), width 0.2s var(--ease-spring);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-pill);
 }
 
-.ob-dot--active {
-  background: var(--color-accent);
-  width: 22px;
-  border-radius: 4px;
+.ob-dot::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  background: var(--ink-3);
+  transition: background-color var(--t-fast) var(--ease), width var(--t-fast) var(--ease);
+}
+
+.ob-dot--active::before {
+  width: 20px;
+  background: var(--accent-ink);
 }
 
 @media (hover: hover) {
-  .ob-dot:hover:not(.ob-dot--active) {
-    background: rgba(var(--color-accent-rgb), 0.40);
-    transform: scale(1.2);
-  }
+  .ob-dot:hover::before { background: var(--accent); }
 }
 
 .ob-actions {
@@ -961,11 +976,8 @@ onUnmounted(() => {
 .ob-tooltip {
   position: fixed;
   z-index: 401;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
   border-radius: var(--radius-card);
   padding: 20px;
-  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -995,8 +1007,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(var(--color-accent-rgb), 0.10);
-  color: var(--color-accent);
+  background: var(--glass-accent);
+  color: var(--accent-ink);
 }
 
 .ob-tooltip-title {
@@ -1062,7 +1074,9 @@ onUnmounted(() => {
   .ob-card {
     max-width: none;
     border-radius: 24px 24px 0 0;
-    padding: 28px 20px 24px;
+    padding: 28px 20px calc(24px + var(--safe-bottom));
+    max-height: 90dvh;
+    overflow-y: auto;
   }
 
   .ob-card::before {
@@ -1074,12 +1088,8 @@ onUnmounted(() => {
     transform: translateX(-50%);
     width: 36px;
     height: 4px;
-    background: rgba(0, 0, 0, 0.12);
+    background: var(--hairline-strong);
     border-radius: 9999px;
-  }
-
-  [data-theme="dark"] .ob-card::before {
-    background: rgba(255, 255, 255, 0.14);
   }
 
   .ob-title {
@@ -1099,7 +1109,8 @@ onUnmounted(() => {
     right: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
-    max-height: 58vh !important;
+    max-height: 58dvh !important;
+    padding-bottom: calc(20px + var(--safe-bottom));
     transform: none !important;
     transition: none;
   }
@@ -1112,7 +1123,7 @@ onUnmounted(() => {
   .ob-resume {
     right: 16px;
     left: 16px;
-    bottom: 16px;
+    bottom: calc(20px + var(--bottom-nav-height) + var(--safe-bottom));
     justify-content: space-between;
   }
 }

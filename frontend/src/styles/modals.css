@@ -7,8 +7,6 @@
     position: fixed;
     inset: 0;
     background: rgba(28, 29, 26, 0.45);
-    backdrop-filter: var(--blur-overlay);
-    -webkit-backdrop-filter: var(--blur-overlay);
     display: grid;
     place-items: center;
     z-index: 200;
@@ -21,15 +19,19 @@
 }
 
 .modal {
-    background: var(--surface);
-    border: 1px solid var(--hairline);
+    background: var(--glass-raised);
+    background-image: var(--glass-sheen);
+    border: 1px solid var(--glass-edge);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
     border-radius: var(--r-card);
     padding: 24px;
     width: min(560px, calc(100vw - 48px - var(--safe-left) - var(--safe-right)));
     max-height: 90vh;
     max-height: 90dvh;
     overflow-y: auto;
-    box-shadow: var(--shadow-lg);
+    overscroll-behavior: contain;
+    box-shadow: var(--glass-shadow);
     animation: modal-rise var(--t-med) var(--ease-out);
 }
 
@@ -54,6 +56,8 @@
     gap: 10px;
     justify-content: flex-end;
     margin-top: 24px;
+    padding-top: 16px;
+    border-top: 1px solid var(--glass-edge);
 }
 
 /* ── Unsaved-changes guard ─────────────────────────────── */
@@ -68,7 +72,7 @@
     padding: 12px 14px;
     border: 1px solid var(--hairline);
     border-radius: var(--r-inner);
-    background: var(--warning-soft);
+    background: var(--glass-warning);
 }
 
 .modal-discard-text {
@@ -91,8 +95,10 @@
     top: calc(100% + 4px);
     left: 0;
     right: 0;
-    background: var(--surface);
-    border: 1px solid var(--hairline);
+    background: var(--glass-raised);
+    border: 1px solid var(--glass-edge);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
     border-radius: 14px;
     box-shadow: var(--shadow-md);
     padding: 4px;
@@ -117,7 +123,7 @@
 }
 
 @media (hover: hover) {
-    .autocomplete-item:hover { background: var(--surface-2); }
+    .autocomplete-item:hover { background: var(--glass-selected); }
 }
 
 /* ── Mobile bottom-sheet ───────────────────────────────── */
@@ -140,16 +146,6 @@
         padding-left: calc(20px + var(--safe-left));
         max-height: 90vh;
         max-height: 90dvh;
-    }
-
-    .modal::before {
-        content: '';
-        display: block;
-        width: 36px;
-        height: 4px;
-        background: var(--hairline-strong);
-        border-radius: 9999px;
-        margin: 0 auto 20px;
     }
 }
 

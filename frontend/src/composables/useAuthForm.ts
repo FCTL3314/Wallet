@@ -2,7 +2,6 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { LocationQueryValue, Router } from 'vue-router'
 import { useReferencesStore } from '../stores/references'
-import { useOnboardingStore } from '../stores/onboarding'
 import { getErrorMessage } from '../api/errors'
 import { DEFAULT_ROUTE, NOT_FOUND_ROUTE } from '../router'
 
@@ -19,22 +18,18 @@ function resolveRedirect(router: Router, raw: QueryValue): string {
 
 export function useAuthForm() {
   const refs = useReferencesStore()
-  const onboarding = useOnboardingStore()
   const router = useRouter()
   const route = useRoute()
   const serverError = ref('')
   const submitting = ref(false)
 
-  async function submitAuthAction(action: () => Promise<void>, isRegister = false) {
+  async function submitAuthAction(action: () => Promise<void>) {
     if (submitting.value) return
     submitting.value = true
     serverError.value = ''
     try {
       await action()
       await refs.fetchAll()
-      if (isRegister && !onboarding.completed) {
-        onboarding.start()
-      }
       await router.replace(resolveRedirect(router, route.query.redirect))
     } catch (e: unknown) {
       serverError.value = getErrorMessage(e)

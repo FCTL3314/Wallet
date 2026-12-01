@@ -2,6 +2,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    padding: 20px max(16px, var(--safe-right)) 20px max(16px, var(--safe-left));
     min-height: 100vh;
     min-height: 100dvh;
     position: relative;
@@ -9,13 +10,13 @@
 }
 
 .auth-card {
-    background: var(--card-bg);
-    border: 1px solid var(--card-border);
+    background: var(--glass-sheen), var(--glass-panel);
+    border: 1px solid var(--glass-edge);
     border-radius: var(--radius-modal);
     padding: 48px 40px;
     width: 100%;
     max-width: 420px;
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--glass-shadow);
     position: relative;
     overflow: hidden;
     animation: fade-up 0.5s var(--ease-spring) both;
@@ -23,14 +24,10 @@
 
 .auth-orb {
     position: absolute;
-    top: -60px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 160px;
-    height: 160px;
-    background: radial-gradient(circle, rgba(var(--color-accent-rgb), 0.40) 0%, transparent 70%);
-    border-radius: 50%;
-    filter: blur(40px);
+    inset: 0 0 auto;
+    height: 110px;
+    background: radial-gradient(ellipse at 50% 0, var(--glass-accent), transparent 70%);
+    z-index: -1;
     pointer-events: none;
 }
 
@@ -70,14 +67,14 @@
 }
 
 .auth-link a {
-    color: var(--color-accent);
-    text-decoration: none;
+    color: var(--accent-ink);
+    text-underline-offset: 3px;
     font-weight: 600;
 }
 
 @media (hover: hover) {
     .auth-link a:hover {
-        color: var(--color-accent-light);
+        text-decoration-thickness: 2px;
     }
 }
 
@@ -86,7 +83,7 @@
     align-items: center;
     gap: 12px;
     margin: 20px 0;
-    color: var(--text-placeholder);
+    color: var(--text-label);
     font-size: 0.8125rem;
     font-family: var(--font-body);
 }
@@ -112,28 +109,33 @@
     gap: 10px;
     width: 100%;
     padding: 10px 20px;
-    background: var(--card-bg);
-    border: 1px solid var(--card-border);
-    border-radius: 10px;
+    background: var(--glass-control);
+    border: 1px solid var(--glass-edge);
+    border-radius: var(--r-inner);
     font-family: var(--font-body);
     font-size: 0.875rem;
     font-weight: 500;
     color: var(--text-primary);
     cursor: pointer;
     touch-action: manipulation;
-    transition: border-color 0.18s var(--ease-smooth), box-shadow 0.18s var(--ease-smooth);
+    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
     text-decoration: none;
 }
 
 @media (hover: hover) {
-    .btn-oauth:hover {
+    .btn-oauth:hover:enabled {
+        background: var(--glass-selected);
         border-color: var(--color-accent);
-        box-shadow: 0 2px 12px rgba(var(--color-accent-rgb), 0.14);
     }
 }
 
-.btn-oauth:active {
+.btn-oauth:active:enabled {
     transform: scale(0.98);
+}
+
+.btn-oauth:disabled {
+    cursor: wait;
+    opacity: .6;
 }
 
 .btn-oauth svg {

@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import type { RateCoverage, RateCoverageEntry } from '../../../api/analytics'
-import { rateAgeDays, ratesAsOf, unpricedCurrencies } from './rateCoverage'
+import { historicalQuoteDate, rateAgeDays, ratesAsOf, unpricedCurrencies } from './rateCoverage'
+
+describe('historicalQuoteDate', () => {
+  it('uses the closing day used to convert a completed period', () => {
+    expect(historicalQuoteDate('2024-02-01', 'month', '2026-01-01')).toBe('2024-02-29')
+    expect(historicalQuoteDate('2025-04-01', 'quarter', '2026-01-01')).toBe('2025-06-30')
+    expect(historicalQuoteDate('2025-01-01', 'year', '2026-01-01')).toBe('2025-12-31')
+  })
+
+  it('keeps the normal current rate form for open and future periods', () => {
+    expect(historicalQuoteDate('2026-04-01', 'quarter', '2026-05-10')).toBeUndefined()
+    expect(historicalQuoteDate('2027-01-01', 'year', '2026-05-10')).toBeUndefined()
+  })
+})
 
 function rate(overrides: Partial<RateCoverageEntry> = {}): RateCoverageEntry {
   return {

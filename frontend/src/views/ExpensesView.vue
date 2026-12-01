@@ -29,7 +29,7 @@ const budgetCurrency = usePreferredCurrency()
 const annualTotal = computed(() => (template.value?.total ?? 0) * MONTHS_PER_YEAR)
 
 const amountFieldLabel = computed(() =>
-  budgetCurrency.value ? `Monthly Amount (${budgetCurrency.value})` : 'Monthly Amount',
+  budgetCurrency.value ? `Monthly budget (${budgetCurrency.value})` : 'Monthly budget',
 )
 
 function addTag() {
@@ -58,12 +58,12 @@ const expenseItems = computed<ExpenseTemplateItem[]>(() => template.value?.items
 const expenseColumns = [
   expColHelper.accessor('name', {
     id: 'name',
-    header: 'Name',
+    header: 'Category',
     enableSorting: true,
   }),
   expColHelper.accessor('budgeted_amount', {
     id: 'budgeted_amount',
-    header: 'Budget / Month',
+    header: 'Monthly budget',
     enableSorting: true,
     meta: { class: 'col-num' },
   }),
@@ -90,6 +90,8 @@ const {
   editing,
   removingId,
   saving,
+  dirty,
+  saveError,
   newId,
   form,
   openCreate: crudOpenCreate,
@@ -115,6 +117,8 @@ const {
 })
 
 async function save() {
+  form.value.name = form.value.name.trim()
+  if (!form.value.name) return
   addTag()
   await saveCategory()
 }
@@ -134,13 +138,13 @@ onMounted(load)
 
 <template>
   <div class="sections">
-  <div v-if="template" class="kpis">
+  <div v-if="template?.items.length" class="kpis">
     <BaseStatCard label="Monthly budget">
       <div class="stat-value">
         <span v-if="budgetCurrency" class="stat-currency">{{ budgetCurrency }}</span
         >{{ fmtMoney(template.total) }}
       </div>
-      <div class="stat-foot"><span class="muted">{{ template.items.length }} categories</span></div>
+      <div class="stat-foot"><span class="muted">{{ template.items.length }} {{ template.items.length === 1 ? 'category' : 'categories' }}</span></div>
     </BaseStatCard>
     <BaseStatCard label="Annual budget">
       <div class="stat-value">
@@ -154,9 +158,14 @@ onMounted(load)
   <BaseCard v-if="error" role="alert">
     <div class="row-between"><span>{{ error }}</span><button class="btn btn--sm" @click="load">Retry</button></div>
   </BaseCard>
+  <BaseCard v-else-if="template && !template.items.length" title="Plan your monthly expenses">
+    <p class="budget-hint">Add a category such as rent or groceries and the amount you expect to spend each month.</p>
+    <BaseButton data-onboarding="add-expense-btn" variant="primary" @click="openCreate">Add budget category</BaseButton>
+    <RouterLink v-if="!budgetCurrency" class="btn btn--sm budget-currency-link" to="/references?tab=currencies">Set up a currency</RouterLink>
+  </BaseCard>
   <BaseDataTable
     v-else
-    title="Regular Expenses"
+    title="Budget categories"
     :table="expenseTable"
     :loading="loading"
     :empty="!template?.items.length"
@@ -166,7 +175,7 @@ onMounted(load)
   >
     <template #actions>
       <div data-onboarding="add-expense-btn" class="actions-slot">
-        <BaseButton variant="primary" size="sm" @click="openCreate">+ Add Category</BaseButton>
+        <BaseButton variant="primary" size="sm" @click="openCreate">Add category</BaseButton>
       </div>
     </template>
 
@@ -190,7 +199,7 @@ onMounted(load)
           </span>
         </div>
         <div class="row-card-actions">
-          <EditDeleteActions @edit="openEdit(row.original)" @confirm="remove(row.original.id)" />
+          <EditDeleteActions :item-name="row.original.name" @edit="openEdit(row.original)" @confirm="remove(row.original.id)" />
         </div>
       </li>
     </template>
@@ -211,24 +220,35 @@ onMounted(load)
           </span>
         </td>
         <td class="col-actions">
-          <EditDeleteActions @edit="openEdit(row.original)" @confirm="remove(row.original.id)" />
+          <EditDeleteActions :item-name="row.original.name" @edit="openEdit(row.original)" @confirm="remove(row.original.id)" />
         </td>
       </tr>
     </template>
   </BaseDataTable>
   </div>
 
-  <BaseModal :show="showModal" :submitting="saving" :title="`${editing ? 'Edit' : 'New'} Expense Category`" @close="showModal = false" @submit="save">
+  <BaseModal
+    :show="showModal"
+    :submitting="saving"
+    :submit-error="saveError"
+    :dirty="dirty || !!tagInput.trim()"
+    :submit-disabled="!form.name.trim()"
+    :title="editing ? 'Edit budget category' : 'New budget category'"
+    :submit-label="editing ? 'Save changes' : 'Add category'"
+    @close="showModal = false"
+    @submit="save"
+  >
     <div class="form-group">
       <label for="expense-name">Name</label>
-      <input id="expense-name" v-model="form.name" required />
+      <input id="expense-name" v-model="form.name" placeholder="e.g. Groceries" required />
     </div>
     <div class="form-group">
       <label for="expense-amount">{{ amountFieldLabel }}</label>
       <input id="expense-amount" v-model.number="form.budgeted_amount" type="number" step="0.01" min="0" required />
+      <p v-if="!budgetCurrency" class="budget-field-hint">Add a currency in Accounts &amp; currencies to label your budget amounts.</p>
     </div>
     <div class="form-group">
-      <label for="expense-tags">Tags</label>
+      <label for="expense-tags">Tags (optional)</label>
       <div class="tag-input-wrap">
         <span v-for="tag in form.tags" :key="tag" class="tag-chip">
           {{ tag }}<button type="button" class="tag-remove" :aria-label="`Remove tag ${tag}`" @click="removeTag(tag)">×</button>
@@ -239,7 +259,7 @@ onMounted(load)
           class="tag-text-input"
           @keydown.enter.prevent="addTag"
           @keydown="onTagKeydown"
-          placeholder="Add tag…"
+          placeholder="Type a tag and press Enter"
         />
       </div>
     </div>
@@ -247,6 +267,14 @@ onMounted(load)
 </template>
 
 <style scoped>
+.budget-hint, .budget-field-hint {
+  line-height: 1.5;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.budget-hint { margin-bottom: 16px; }
+.budget-field-hint { margin-top: 6px; }
+.budget-currency-link { margin: 4px; }
 .actions-slot {
   display: inline-flex;
 }
@@ -285,9 +313,9 @@ onMounted(load)
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--hairline-strong);
   border-radius: var(--r-inner);
-  background: var(--surface);
+  background: var(--glass-control);
   min-height: 40px;
   transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
 }

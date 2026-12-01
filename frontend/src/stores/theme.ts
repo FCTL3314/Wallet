@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type ResolvedTheme = 'light' | 'dark'
+export type SurfacePreference = 'auto' | 'glass' | 'solid'
 
 export interface AccentPreset {
   key: string
@@ -23,6 +24,7 @@ const DEFAULT_HUE = 150
 const PREFERENCE_KEY = 'theme-preference'
 const RESOLVED_KEY = 'theme-mode'
 const HUE_KEY = 'theme-hue'
+const SURFACE_KEY = 'surface-preference'
 const DARK_QUERY = '(prefers-color-scheme: dark)'
 
 export function accentSwatchColor(hue: number, mode: ResolvedTheme = 'light'): string {
@@ -68,6 +70,15 @@ export const useThemeStore = defineStore('theme', () => {
   const preference = ref<ThemeMode>(readPreference())
   const systemPrefersDark = ref(darkMediaQuery().matches)
   const hue = ref<number>(Number(localStorage.getItem(HUE_KEY)) || DEFAULT_HUE)
+  const savedSurface = localStorage.getItem(SURFACE_KEY)
+  const surfacePreference = ref<SurfacePreference>(
+    savedSurface === 'glass' || savedSurface === 'solid' ? savedSurface : 'auto',
+  )
+  const transparencyQuery = window.matchMedia('(prefers-reduced-transparency: reduce)')
+  const reduceTransparency = ref(transparencyQuery.matches)
+  const surfaces = computed(() => surfacePreference.value === 'auto'
+    ? (reduceTransparency.value ? 'solid' : 'glass')
+    : surfacePreference.value)
 
   const mode = computed<ResolvedTheme>(() =>
     preference.value === 'system'
@@ -81,6 +92,13 @@ export const useThemeStore = defineStore('theme', () => {
   }
 
   watch([mode, hue], apply)
+
+  watch(surfaces, (value) => { document.documentElement.dataset.surfaces = value }, { immediate: true })
+
+  function setSurfacePreference(value: SurfacePreference) {
+    surfacePreference.value = value
+    localStorage.setItem(SURFACE_KEY, value)
+  }
 
   function setMode(value: ThemeMode) {
     preference.value = value
@@ -100,10 +118,13 @@ export const useThemeStore = defineStore('theme', () => {
       darkMediaQuery().addEventListener('change', (event) => {
         systemPrefersDark.value = event.matches
       })
+      transparencyQuery.addEventListener('change', (event) => {
+        reduceTransparency.value = event.matches
+      })
       systemListenerAttached = true
     }
     apply()
   }
 
-  return { preference, mode, hue, systemPrefersDark, setMode, setHue, init }
+  return { preference, mode, hue, systemPrefersDark, surfacePreference, setSurfacePreference, setMode, setHue, init }
 })

@@ -21,12 +21,15 @@ const props = withDefaults(defineProps<{
   dirty?: boolean
   submitting?: boolean
   submitDisabled?: boolean
+  showSubmit?: boolean
+  submitError?: string
   submitLabel?: string
   cancelLabel?: string
   discardMessage?: string
 }>(), {
   dirty: false,
   submitting: false,
+  showSubmit: true,
   submitLabel: 'Save',
   cancelLabel: 'Cancel',
   discardMessage: 'You have unsaved changes. Discard them?',
@@ -51,7 +54,7 @@ function focusableItems(): HTMLElement[] {
 
 function focusFirst() {
   const items = focusableItems()
-  const target = items.find((el) => !el.hasAttribute('readonly')) ?? items[0]
+  const target = items.find(el => el.hasAttribute('data-initial-focus')) ?? items.find(el => !el.hasAttribute('readonly'))
   if (target) target.focus()
   else dialog.value?.focus()
 }
@@ -95,7 +98,8 @@ function onKeydown(event: KeyboardEvent) {
     if (active instanceof HTMLElement && active.closest('[data-confirm-pending]')) return
     event.preventDefault()
     event.stopPropagation()
-    requestClose()
+    if (confirmingDiscard.value) keepEditing()
+    else requestClose()
     return
   }
   if (event.key === 'Tab') trapFocus(event)
@@ -103,13 +107,20 @@ function onKeydown(event: KeyboardEvent) {
 
 function requestClose() {
   if (props.submitting) return
-  if (props.dirty && !confirmingDiscard.value) {
-    confirmingDiscard.value = true
-    nextTick(() => focusInside('[data-modal-keep]'))
+  if (props.dirty) {
+    if (!confirmingDiscard.value) {
+      confirmingDiscard.value = true
+      nextTick(() => focusInside('[data-modal-keep]'))
+    }
     return
   }
   confirmingDiscard.value = false
   emit('close')
+}
+
+function keepEditing() {
+  confirmingDiscard.value = false
+  nextTick(focusFirst)
 }
 
 function onOverlayMousedown(event: MouseEvent) {
@@ -123,7 +134,7 @@ function onOverlayClick(event: MouseEvent) {
 }
 
 function onSubmit() {
-  if (props.submitting || props.submitDisabled) return
+  if (!props.showSubmit || props.submitting || props.submitDisabled || confirmingDiscard.value) return
   emit('submit')
 }
 
@@ -177,6 +188,7 @@ onBeforeUnmount(detach)
           <h2 :id="titleId">{{ title }}</h2>
           <form @submit.prevent="onSubmit">
             <slot />
+            <p v-if="submitError" class="error-msg" role="alert">{{ submitError }}</p>
             <div v-if="confirmingDiscard" class="modal-discard" role="alert">
               <p class="modal-discard-text">{{ discardMessage }}</p>
               <div class="modal-discard-actions">
@@ -184,7 +196,7 @@ onBeforeUnmount(detach)
                   data-modal-keep
                   variant="secondary"
                   size="sm"
-                  @click="confirmingDiscard = false"
+                  @click="keepEditing"
                 >
                   Keep editing
                 </BaseButton>
@@ -193,11 +205,11 @@ onBeforeUnmount(detach)
                 </BaseButton>
               </div>
             </div>
-            <div class="modal-actions">
+            <div v-else class="modal-actions">
               <BaseButton variant="secondary" :disabled="submitting" @click="requestClose">
                 {{ cancelLabel }}
               </BaseButton>
-              <BaseButton variant="primary" type="submit" :disabled="submitDisabled" :loading="submitting">
+              <BaseButton v-if="showSubmit" variant="primary" type="submit" :disabled="submitDisabled" :loading="submitting">
                 {{ submitLabel }}
               </BaseButton>
             </div>

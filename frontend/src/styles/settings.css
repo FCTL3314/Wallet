@@ -20,3 +20,8 @@
 .settings-item:last-child {
     border-bottom: none;
 }
+
+.setup-link {
+    margin-top: 12px;
+    color: var(--accent-ink);
+}

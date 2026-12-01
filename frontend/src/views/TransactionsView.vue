@@ -13,7 +13,9 @@ import {
   type SortOrder,
 } from '../api/transactions'
 import { useReferencesStore } from '../stores/references'
-import { fmtAmount, fmtMoney, localDateStr } from '../utils/format'
+import { useNotificationsStore } from '../stores/notifications'
+import { fmtAmount, fmtDate, fmtMoney, localDateStr } from '../utils/format'
+import type { AmountDraft } from '../types'
 import { useSuccessAnimation } from '../composables/useSuccessAnimation'
 import { useTable, createColumnHelper } from '../composables/useTable'
 import { useCreateShortcut } from '../composables/useCreateShortcut'
@@ -34,7 +36,8 @@ type OptionFilter = number | typeof ALL_FILTER
 const PAGE_SIZE = 50
 
 const refs = useReferencesStore()
-const { currencies, storageAccounts, incomeSources, loaded: refsLoaded } = storeToRefs(refs)
+const notifications = useNotificationsStore()
+const { storageAccounts, incomeSources, loaded: refsLoaded } = storeToRefs(refs)
 const { spawn } = useSuccessAnimation()
 const addBtnRef = useTemplateRef<HTMLElement>('addBtn')
 const sentinel = useTemplateRef<HTMLElement>('sentinel')
@@ -56,18 +59,12 @@ const accountFilter = ref<OptionFilter>(ALL_FILTER)
 const sortField = ref<TransactionSortField | undefined>(undefined)
 const sortOrder = ref<SortOrder>('desc')
 
-const accountCurrencies = computed(() => {
-  const codes = new Set(storageAccounts.value.map(account => account.currency_id))
-  return currencies.value.filter(currency => codes.has(currency.id))
-})
-
 const hasAccounts = computed(() => storageAccounts.value.length > 0)
 const needsSetup = computed(() => refsLoaded.value && !hasAccounts.value)
 
 const accountOptions = computed(() =>
   storageAccounts.value.map((acc) => ({
     id: acc.id,
-    currencyId: acc.currency_id,
     label: refs.storageAccountLabel(acc),
   })),
 )
@@ -89,7 +86,6 @@ const hasActiveFilters = computed(
 )
 
 const tableEmptyMessage = computed(() => {
-  if (needsSetup.value) return 'Create a storage account first — income needs an account to land in.'
   if (hasActiveFilters.value) return 'No income matches the current filters.'
   return 'No income transactions yet.'
 })
@@ -99,23 +95,27 @@ const filterChips = computed(() => [
   accountFilter.value === ALL_FILTER ? '' : refs.storageAccountLabelById(accountFilter.value),
 ].filter(Boolean))
 
-const addButtonHint = computed(() =>
-  needsSetup.value ? 'Create a storage account before adding income.' : undefined,
-)
-
 const periodLabel = computed(() =>
-  activePreset.value === 'custom' ? 'custom range' : activePreset.value,
+  activePreset.value === 'All' ? 'All time' : `${fmtDate(dateFrom.value)} – ${fmtDate(dateTo.value)}`,
 )
 
-function defaultForm(): TransactionCreate {
-  const firstAccount = storageAccounts.value[0]
+function clearFilters() {
+  activePreset.value = 'All'
+  dateFrom.value = allRange.value?.from ?? '2000-01-01'
+  dateTo.value = allRange.value?.to ?? localDateStr()
+  sourceFilter.value = ALL_FILTER
+  accountFilter.value = ALL_FILTER
+}
+
+function defaultForm(): AmountDraft<TransactionCreate> {
+  const account = storageAccounts.value.find(a => a.id === accountFilter.value) ?? storageAccounts.value[0]
   return {
     type: 'income',
     date: localDateStr(),
-    amount: 0,
-    currency_id: firstAccount?.currency_id || currencies.value[0]?.id || 0,
-    storage_account_id: firstAccount?.id || 0,
-    income_source_id: null,
+    amount: '',
+    currency_id: account?.currency_id ?? 0,
+    storage_account_id: account?.id ?? 0,
+    income_source_id: sourceFilter.value === ALL_FILTER ? null : sourceFilter.value,
     expense_category_id: null,
     description: '',
   }
@@ -128,27 +128,35 @@ const {
   newId,
   touchedFields,
   saving,
+  dirty,
+  saveError,
   form,
   openCreate: crudOpenCreate,
   openEdit,
   save: crudSave,
   remove: crudRemove,
-} = useCrudModal<Transaction, TransactionCreate>({
+} = useCrudModal<Transaction, AmountDraft<TransactionCreate>>({
   defaultForm,
   toForm: (tx) => ({ ...tx }),
   onCreate: async (data) => {
-    const { data: result } = await transactionsApi.create(data)
-    return result as Transaction
+    const { data: result } = await transactionsApi.create({ ...data, amount: Number(data.amount) })
+    return result
   },
   onUpdate: async (id, data) => {
-    const { data: result } = await transactionsApi.update(id, data)
-    return result as Transaction
+    const { data: result } = await transactionsApi.update(id, { ...data, amount: Number(data.amount) })
+    return result
   },
   onDelete: async (id) => {
     await transactionsApi.delete(id)
   },
-  afterSave: async (isCreate) => {
+  afterSave: async (isCreate, entry) => {
     await refreshAfterMutation()
+    const hiddenByPeriod = entry.date < dateFrom.value || entry.date > dateTo.value
+    const hiddenBySource = sourceFilter.value !== ALL_FILTER && sourceFilter.value !== entry.income_source_id
+    const hiddenByAccount = accountFilter.value !== ALL_FILTER && accountFilter.value !== entry.storage_account_id
+    if (hiddenByPeriod || hiddenBySource || hiddenByAccount) {
+      notifications.add({ type: 'success', title: 'Income saved', message: 'This entry is outside the current filters. Choose Clear filters to see it.' })
+    }
     if (isCreate && addBtnRef.value) {
       const rect = addBtnRef.value.getBoundingClientRect()
       spawn({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
@@ -157,10 +165,6 @@ const {
   afterDelete: refreshAfterMutation,
 })
 
-const formAccountOptions = computed(() =>
-  accountOptions.value.filter((acc) => acc.currencyId === form.value.currency_id),
-)
-
 function openCreate() {
   if (!hasAccounts.value) return
   crudOpenCreate()
@@ -168,17 +172,13 @@ function openCreate() {
 
 useCreateShortcut(() => refsLoaded.value, openCreate)
 
-function onCurrencyChange(event: Event) {
-  const currencyId = Number((event.target as HTMLSelectElement).value)
-  form.value.currency_id = currencyId
-  const selected = accountOptions.value.find((acc) => acc.id === form.value.storage_account_id)
-  if (selected?.currencyId === currencyId) return
-  form.value.storage_account_id =
-    accountOptions.value.find((acc) => acc.currencyId === currencyId)?.id ?? 0
+function onAccountChange() {
+  const account = storageAccounts.value.find(a => a.id === form.value.storage_account_id)
+  form.value.currency_id = account?.currency_id ?? 0
 }
 
 const formErrors = computed(() => ({
-  amount: (form.value.amount ?? 0) <= 0 ? 'Must be greater than 0' : null,
+  amount: !Number.isFinite(form.value.amount) || Number(form.value.amount) <= 0 ? 'Enter an amount greater than zero.' : null,
 }))
 
 const amountFieldLabel = computed(() => {
@@ -351,6 +351,10 @@ function txAmount(tx: Transaction): string {
   return fmtMoney(tx.amount, refs.currencyById(tx.currency_id)?.code ?? null)
 }
 
+function entryName(tx: Transaction): string {
+  return `${txAmount(tx)} in ${refs.storageAccountLabelById(tx.storage_account_id)} on ${fmtDate(tx.date)}`
+}
+
 const totalEntries = computed(() =>
   (summary.value?.totals ?? []).map((total) => ({
     code: total.currency_code,
@@ -363,7 +367,7 @@ const totalCount = computed(() => summary.value?.count ?? 0)
 
 <template>
   <div class="sections">
-    <BaseCard>
+    <BaseCard v-if="!needsSetup">
       <PeriodFilterBar
         v-model:dateFrom="dateFrom"
         v-model:dateTo="dateTo"
@@ -372,23 +376,23 @@ const totalCount = computed(() => summary.value?.count ?? 0)
         :extra-filters="filterChips"
       >
         <template #middle>
-          <label class="filter-field">
+          <label v-if="incomeSources.length" class="filter-field">
             <span class="label">Source</span>
-            <select v-model="sourceFilter" class="form-input-sm filter-select">
+            <select v-model="sourceFilter" class="form-input-sm filter-select" aria-label="Filter by income source">
               <option :value="ALL_FILTER">All</option>
               <option v-for="src in incomeSources" :key="src.id" :value="src.id">{{ src.name }}</option>
             </select>
           </label>
-          <label class="filter-field">
+          <label v-if="accountOptions.length > 1" class="filter-field">
             <span class="label">Account</span>
-            <select v-model="accountFilter" class="form-input-sm filter-select">
+            <select v-model="accountFilter" class="form-input-sm filter-select" aria-label="Filter by account">
               <option :value="ALL_FILTER">All</option>
               <option v-for="acc in accountOptions" :key="acc.id" :value="acc.id">{{ acc.label }}</option>
             </select>
           </label>
         </template>
 
-        <div ref="addBtn" data-onboarding="add-income-btn" :title="addButtonHint">
+        <div ref="addBtn" data-onboarding="add-income-btn">
           <BaseButton variant="primary" size="sm" :disabled="!hasAccounts" @click="openCreate">
             + Add Income
           </BaseButton>
@@ -399,12 +403,11 @@ const totalCount = computed(() => summary.value?.count ?? 0)
     <BaseCard v-if="needsSetup">
       <div class="empty">
         <div class="empty-illust"><PhWallet :size="34" weight="duotone" /></div>
-        <p class="empty-title">No storage accounts yet</p>
+        <p class="empty-title">Where does your income go?</p>
         <p class="empty-sub">
-          Income has to land somewhere. Add a storage location and an account for it, then come back
-          to record your income.
+          Set up the account that receives your income. Each account has a location and a currency.
         </p>
-        <RouterLink to="/references" class="btn btn--primary">Set up accounts</RouterLink>
+        <RouterLink to="/references?tab=accounts" class="btn btn--primary">Set up an account</RouterLink>
       </div>
     </BaseCard>
 
@@ -445,13 +448,17 @@ const totalCount = computed(() => summary.value?.count ?? 0)
       <div class="row-between"><span>Could not load income entries.</span><button class="btn btn--sm" @click="loadPage()">Retry</button></div>
     </BaseCard>
     <BaseDataTable
-      v-if="!pageFailed || items.length"
+      v-if="!needsSetup && (!pageFailed || items.length)"
+      title="Income entries"
       :table="table"
       :loading="loading && !items.length"
       :empty="!loading && !items.length"
       :empty-message="tableEmptyMessage"
       mobile-cards
     >
+      <template v-if="hasActiveFilters" #actions>
+        <button type="button" class="btn btn--sm" @click="clearFilters">Clear filters</button>
+      </template>
       <template #card="{ rows }">
         <li
           v-for="(row, index) in rows"
@@ -462,15 +469,17 @@ const totalCount = computed(() => summary.value?.count ?? 0)
         >
           <div class="row-card-body">
             <div class="row-card-top">
-              <span class="row-card-title">{{ row.original.date }}</span>
+              <span class="row-card-title">{{ fmtDate(row.original.date) }}</span>
               <span class="row-card-amount row-card-amount--income num">
                 {{ txAmount(row.original) }}
               </span>
             </div>
             <div class="row-card-meta">
               <span>{{ refs.storageAccountLabelById(row.original.storage_account_id) }}</span>
-              <span aria-hidden="true">·</span>
-              <span>{{ sourceName(row.original.income_source_id) }}</span>
+              <template v-if="row.original.income_source_id">
+                <span aria-hidden="true">·</span>
+                <span>{{ sourceName(row.original.income_source_id) }}</span>
+              </template>
             </div>
             <p v-if="row.original.description" class="row-card-note">
               {{ row.original.description }}
@@ -478,6 +487,8 @@ const totalCount = computed(() => summary.value?.count ?? 0)
           </div>
           <div class="row-card-actions">
             <EditDeleteActions
+              :item-name="entryName(row.original)"
+              :deleting="row.original.id === removingId"
               @edit="openEdit(row.original)"
               @confirm="crudRemove(row.original.id)"
             />
@@ -493,13 +504,15 @@ const totalCount = computed(() => summary.value?.count ?? 0)
           :style="{ '--i': String(Math.min(index, 15)) }"
           :class="{ removing: row.original.id === removingId, 'row-new': row.original.id === newId }"
         >
-          <td class="col-date">{{ row.original.date }}</td>
+          <td class="col-date">{{ fmtDate(row.original.date) }}</td>
           <td class="col-num amount-positive">{{ txAmount(row.original) }}</td>
           <td>{{ refs.storageAccountLabelById(row.original.storage_account_id) }}</td>
           <td>{{ sourceName(row.original.income_source_id) }}</td>
           <td class="col-desc">{{ row.original.description || '' }}</td>
           <td class="col-actions">
             <EditDeleteActions
+              :item-name="entryName(row.original)"
+              :deleting="row.original.id === removingId"
               @edit="openEdit(row.original)"
               @confirm="crudRemove(row.original.id)"
             />
@@ -515,56 +528,54 @@ const totalCount = computed(() => summary.value?.count ?? 0)
   <BaseModal
     :show="showModal"
     :submitting="saving"
+    :dirty="dirty"
+    :submit-error="saveError"
+    :submit-label="editing ? 'Save changes' : 'Add income'"
     :title="`${editing ? 'Edit' : 'New'} Income`"
     @close="showModal = false"
     @submit="save"
   >
     <div class="form-group">
-      <label for="income-date">Date</label>
-      <input id="income-date" v-model="form.date" type="date" required />
-    </div>
-    <div class="form-group">
       <label for="income-amount">{{ amountFieldLabel }}</label>
       <input
         id="income-amount"
         v-model.number="form.amount"
+        data-initial-focus
         type="number"
         step="0.00000001"
-        min="0"
+        min="0.00000001"
         required
         :class="{ 'input-invalid': formErrors.amount && touchedFields.has('amount') }"
+        :aria-invalid="!!formErrors.amount && touchedFields.has('amount')"
+        :aria-describedby="formErrors.amount && touchedFields.has('amount') ? 'income-amount-error' : undefined"
         @blur="touchedFields = new Set([...touchedFields, 'amount'])"
       />
-      <p v-if="formErrors.amount && touchedFields.has('amount')" class="field-error">
+      <p v-if="formErrors.amount && touchedFields.has('amount')" id="income-amount-error" class="field-error">
         {{ formErrors.amount }}
       </p>
     </div>
     <div class="form-group">
-      <label for="income-currency">Currency</label>
-      <select id="income-currency" :value="form.currency_id" required @change="onCurrencyChange">
-        <option v-for="cur in accountCurrencies" :key="cur.id" :value="cur.id">
-          {{ cur.code }} ({{ cur.symbol }})
-        </option>
-      </select>
-    </div>
-    <div class="form-group">
       <label for="income-account">Account</label>
-      <select id="income-account" v-model.number="form.storage_account_id" required>
-        <option v-for="acc in formAccountOptions" :key="acc.id" :value="acc.id">
+      <select id="income-account" v-model.number="form.storage_account_id" required @change="onAccountChange">
+        <option v-for="acc in accountOptions" :key="acc.id" :value="acc.id">
           {{ acc.label }}
         </option>
       </select>
     </div>
     <div class="form-group">
-      <label for="income-source">Source</label>
+      <label for="income-date">Date</label>
+      <input id="income-date" v-model="form.date" type="date" required />
+    </div>
+    <div v-if="incomeSources.length" class="form-group">
+      <label for="income-source">Source (optional)</label>
       <select id="income-source" v-model.number="form.income_source_id">
-        <option :value="null">— None —</option>
+        <option :value="null">No source</option>
         <option v-for="src in incomeSources" :key="src.id" :value="src.id">{{ src.name }}</option>
       </select>
     </div>
     <div class="form-group">
-      <label for="income-description">Description</label>
-      <input id="income-description" v-model="form.description" type="text" />
+      <label for="income-description">Description (optional)</label>
+      <input id="income-description" v-model="form.description" type="text" maxlength="500" />
     </div>
   </BaseModal>
 </template>

@@ -19,6 +19,7 @@
    ============================================================ */
 
 :root {
+    color-scheme: light;
     /* Typography */
     --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
     --font-display: 'Inter Tight', 'Inter', system-ui, sans-serif;
@@ -81,12 +82,12 @@
     /* Ink (text) */
     --ink: #1c1d1a;
     --ink-2: #4b4d48;
-    --ink-3: #7a7c75;
+    --ink-3: #62665d;
     --ink-4: #a8aaa1;
 
     --text-primary: var(--ink);
     --text-secondary: var(--ink-2);
-    --text-placeholder: var(--ink-4);
+    --text-placeholder: var(--ink-3);
     --text-label: var(--ink-3);
 
     /* Accent (green humanist) */
@@ -96,7 +97,6 @@
     --accent-soft-2: oklch(88% 0.08 150);
     --color-accent: var(--accent);
     --color-accent-light: var(--accent-soft-2);
-    --color-accent-rgb: 74, 170, 128;
 
     /* Semantic */
     --income: oklch(58% 0.14 150);
@@ -124,15 +124,11 @@
     --shadow-btn-danger: 0 4px 18px -8px rgba(180,40,60,.30);
 
     --focus-ring: 0 0 0 3px oklch(58% 0.14 150 / .22);
-
-    /* Blur (for glass surfaces) */
-    --blur-modal: blur(18px) saturate(140%);
-    --blur-input: blur(12px);
-    --blur-overlay: blur(6px);
 }
 
 /* ── Dark theme ─────────────────────────────────────────── */
 [data-theme="dark"] {
+    color-scheme: dark;
     --bg-base: #14150f;
     --bg: var(--bg-base);
     --bg-sunken: #0f100b;
@@ -147,12 +143,12 @@
 
     --ink: #ecebe3;
     --ink-2: #c4c3ba;
-    --ink-3: #8f8e85;
+    --ink-3: #a4a79c;
     --ink-4: #5e5d56;
 
     --text-primary: var(--ink);
     --text-secondary: var(--ink-2);
-    --text-placeholder: var(--ink-4);
+    --text-placeholder: var(--ink-3);
     --text-label: var(--ink-3);
 
     --accent: oklch(74% 0.17 150);
@@ -177,4 +173,61 @@
     --shadow-card: var(--shadow-md);
 
     --focus-ring: 0 0 0 3px oklch(74% 0.17 150 / .3);
+}
+
+:root {
+    --glass-panel: var(--surface);
+    --glass-raised: var(--surface);
+    --glass-control: var(--surface-2);
+    --glass-selected: var(--surface);
+    --glass-accent: var(--accent-soft);
+    --glass-income: var(--income-soft);
+    --glass-expense: var(--expense-soft);
+    --glass-warning: var(--warning-soft);
+    --glass-edge: var(--hairline-strong);
+    --glass-glint: transparent;
+    --glass-sheen: none;
+    --glass-shadow: var(--shadow-sm);
+    --glass-filter: none;
+    --glass-ambient: none;
+    --glass-hero-art: none;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, white, black)) {
+    @media (forced-colors: none) {
+        :root[data-surfaces="glass"] {
+            --glass-panel: color-mix(in srgb, var(--surface) 62%, transparent);
+            --glass-raised: color-mix(in srgb, var(--surface) 90%, transparent);
+            --glass-control: color-mix(in srgb, var(--bg-sunken) 58%, transparent);
+            --glass-selected: color-mix(in srgb, var(--surface) 84%, transparent);
+            --glass-accent: color-mix(in srgb, var(--accent-soft-2) 53%, transparent);
+            --glass-income: color-mix(in srgb, var(--income-soft) 76%, transparent);
+            --glass-expense: color-mix(in srgb, var(--expense-soft) 76%, transparent);
+            --glass-warning: color-mix(in srgb, var(--warning-soft) 80%, transparent);
+            --glass-edge: color-mix(in srgb, var(--ink) 16%, transparent);
+            --glass-glint: rgb(255 255 255 / 84%);
+            --glass-sheen: linear-gradient(130deg, rgb(255 255 255 / 28%), transparent 50%);
+            --glass-shadow: inset 0 1px 0 var(--glass-glint), 0 2px 4px -3px rgb(22 29 24 / 12%), 0 10px 24px -16px rgb(22 29 24 / 22%);
+            --glass-filter: blur(20px) saturate(135%);
+            --ambient-color: color-mix(in srgb, var(--accent) 26%, transparent);
+            --ambient-cool: color-mix(in srgb, var(--color-cyan) 14%, transparent);
+            --glass-ambient:
+                radial-gradient(ellipse 75% 100% at 108% -36%, transparent 42%, var(--ambient-color) 66%, transparent 67.5%),
+                radial-gradient(ellipse 70% 65% at 5% 2%, var(--ambient-color), transparent 82%),
+                radial-gradient(ellipse 78% 88% at 95% 85%, var(--ambient-cool), transparent 80%);
+            --glass-hero-art:
+                radial-gradient(ellipse 90% 210% at 115% -60%, transparent 50%, var(--glass-accent) 64%, var(--glass-glint) 64.35%, transparent 65%),
+                radial-gradient(ellipse 92% 230% at 108% -77%, transparent 60%, var(--glass-accent) 73%, var(--glass-glint) 73.3%, transparent 74%);
+        }
+
+        :root[data-theme="dark"][data-surfaces="glass"] {
+            --glass-control: color-mix(in srgb, var(--surface-hover) 67%, transparent);
+            --glass-selected: color-mix(in srgb, var(--surface-hover) 90%, transparent);
+            --glass-edge: rgb(238 244 230 / 15%);
+            --glass-glint: rgb(250 255 245 / 16%);
+            --glass-sheen: linear-gradient(130deg, rgb(242 255 246 / 4.5%), transparent 50%);
+            --glass-shadow: inset 0 1px 0 var(--glass-glint), 0 10px 24px -14px rgb(0 0 0 / 55%);
+            --ambient-color: color-mix(in srgb, var(--accent) 20%, transparent);
+        }
+    }
 }

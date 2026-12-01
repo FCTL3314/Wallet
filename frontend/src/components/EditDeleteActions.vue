@@ -46,6 +46,8 @@ const pending = ref(false)
 <style scoped>
 .edit-delete-actions {
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
   gap: 6px;
   align-items: center;
 }

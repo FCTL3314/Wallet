@@ -1,12 +1,12 @@
 <script setup lang="ts">
-defineProps<{ eyebrow?: string; title?: string }>()
+defineProps<{ title: string; description?: string }>()
 </script>
 
 <template>
   <div class="page-head">
     <div>
-      <div v-if="eyebrow" class="page-eyebrow">{{ eyebrow }}</div>
-      <h1 v-if="title" class="page-title">{{ title }}</h1>
+      <h1 class="page-title">{{ title }}</h1>
+      <p v-if="description" class="page-description">{{ description }}</p>
     </div>
     <div v-if="$slots.actions" class="page-head-actions">
       <slot name="actions" />
@@ -15,6 +15,13 @@ defineProps<{ eyebrow?: string; title?: string }>()
 </template>
 
 <style scoped>
+.page-description {
+  margin-top: 5px;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
 .page-head-actions {
   display: flex;
   align-items: center;

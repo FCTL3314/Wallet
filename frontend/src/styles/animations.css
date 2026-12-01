@@ -54,8 +54,8 @@
 }
 
 @keyframes row-new {
-    0%   { opacity: 0; transform: translateY(-8px); background: rgba(var(--color-accent-rgb), 0.15); }
-    35%  { opacity: 1; transform: translateY(0);    background: rgba(var(--color-accent-rgb), 0.07); }
+    0%   { opacity: 0; transform: translateY(-8px); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+    35%  { opacity: 1; transform: translateY(0);    background: color-mix(in srgb, var(--accent) 7%, transparent); }
     100% { background: transparent; }
 }
 
@@ -99,7 +99,7 @@
    ============================================================ */
 
 @keyframes ob-pulse {
-  0%, 100% { outline-color: var(--color-accent); box-shadow: 0 0 0 4px rgba(var(--color-accent-rgb), 0.18); }
+  0%, 100% { outline-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
   50%       { outline-color: transparent;         box-shadow: 0 0 0 4px transparent; }
 }
 

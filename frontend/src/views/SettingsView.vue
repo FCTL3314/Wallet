@@ -14,6 +14,7 @@ import BaseCard from '../components/BaseCard.vue'
 import BaseButton from '../components/BaseButton.vue'
 import PasswordRequirements from '../components/PasswordRequirements.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
+import SurfacePicker from '../components/SurfacePicker.vue'
 import AccentPicker from '../components/AccentPicker.vue'
 import { PhBookOpen, PhFileXls, PhX } from '@phosphor-icons/vue'
 import { reportsApi } from '../api/reports'
@@ -268,7 +269,7 @@ const submitPassword = handlePasswordSubmit(async (values) => {
       <div class="appearance-row">
         <div class="appearance-row-text">
           <label class="appearance-label" for="base-currency">Base currency</label>
-          <span class="appearance-hint">Default currency for combined totals on the dashboard.</span>
+          <span class="appearance-hint">Dashboard totals are converted to this currency. Monthly budget amounts keep their entered values.</span>
         </div>
         <select
           id="base-currency"
@@ -284,6 +285,8 @@ const submitPassword = handlePasswordSubmit(async (values) => {
         </select>
       </div>
       <p v-if="baseCurrencyError" role="alert" class="error-msg">{{ baseCurrencyError }}</p>
+      <p v-if="refs.error" role="alert" class="error-msg">{{ refs.error }} <button type="button" class="btn btn--sm" @click="refs.fetchAll">Retry</button></p>
+      <RouterLink v-else-if="refs.loaded && !refs.currencies.length" class="btn btn--sm settings-currency-link" to="/references?tab=currencies">Add your first currency</RouterLink>
     </div>
   </BaseCard>
 
@@ -298,8 +301,15 @@ const submitPassword = handlePasswordSubmit(async (values) => {
       </div>
       <div class="appearance-row">
         <div class="appearance-row-text">
+          <span class="appearance-label">Surfaces</span>
+          <span class="appearance-hint">Auto follows your device’s transparency preference.</span>
+        </div>
+        <SurfacePicker />
+      </div>
+      <div class="appearance-row">
+        <div class="appearance-row-text">
           <span class="appearance-label">Accent</span>
-          <span class="appearance-hint">The brand hue used for primary actions and highlights.</span>
+          <span class="appearance-hint">Color for actions, highlights and glass.</span>
         </div>
         <AccentPicker />
       </div>
@@ -480,6 +490,7 @@ const submitPassword = handlePasswordSubmit(async (values) => {
   flex-direction: column;
   gap: 12px;
 }
+.settings-currency-link { align-self: flex-start; }
 
 .appearance-row {
   display: flex;
@@ -487,8 +498,9 @@ const submitPassword = handlePasswordSubmit(async (values) => {
   justify-content: space-between;
   gap: 24px;
   padding: 14px 16px;
-  background: var(--surface-2);
-  border-radius: 14px;
+  background: var(--glass-control);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-inner);
 }
 
 .appearance-row-text {
@@ -561,7 +573,7 @@ const submitPassword = handlePasswordSubmit(async (values) => {
   height: 6px;
   width: 100%;
   border-radius: 999px;
-  background: var(--surface-2);
+  background: var(--glass-control);
   overflow: hidden;
 }
 

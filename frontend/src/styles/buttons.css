@@ -11,19 +11,19 @@
     font-family: var(--font-sans);
     font-size: 14px;
     font-weight: 500;
-    background: var(--surface);
+    background: var(--glass-control);
     color: var(--ink);
-    border: 1px solid var(--hairline);
+    border: 1px solid var(--glass-edge);
     cursor: pointer;
-    transition: all var(--t-fast) var(--ease);
+    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
     text-decoration: none;
     white-space: nowrap;
     touch-action: manipulation;
 }
 
 @media (hover: hover) {
-    .btn:hover {
-        background: var(--surface-hover);
+    .btn:where(:enabled, a):hover {
+        background: var(--glass-selected);
         border-color: var(--hairline-strong);
     }
 }
@@ -36,25 +36,26 @@
     transform: none;
 }
 
-/* Primary — solid accent */
 .btn--primary,
 .btn-primary {
-    background: var(--accent);
-    color: #fff;
-    border-color: var(--accent);
+    --button-text: white;
+    background: var(--accent-ink);
+    background-color: color-mix(in srgb, var(--accent-ink) 80%, var(--glass-accent));
+    color: var(--button-text);
+    border-color: transparent;
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-glint) 35%, transparent), var(--shadow-btn-accent);
 }
 
 @media (hover: hover) {
-    .btn--primary:hover,
-    .btn-primary:hover {
-        filter: brightness(0.94);
-        background: var(--accent);
-        border-color: var(--accent);
+    .btn--primary:where(:enabled, a):hover,
+    .btn-primary:where(:enabled, a):hover {
+        background: var(--accent-ink);
+        border-color: transparent;
     }
 }
 
 [data-theme="dark"] .btn--primary,
-[data-theme="dark"] .btn-primary { color: #14150f; }
+[data-theme="dark"] .btn-primary { --button-text: var(--bg-sunken); }
 
 /* Ghost */
 .btn--ghost {
@@ -63,8 +64,8 @@
 }
 
 @media (hover: hover) {
-    .btn--ghost:hover {
-        background: var(--surface-hover);
+    .btn--ghost:where(:enabled, a):hover {
+        background: var(--glass-selected);
         border-color: transparent;
     }
 }
@@ -78,9 +79,9 @@
 }
 
 @media (hover: hover) {
-    .btn--danger:hover,
-    .btn-danger:hover {
-        background: var(--expense-soft);
+    .btn--danger:where(:enabled, a):hover,
+    .btn-danger:where(:enabled, a):hover {
+        background: var(--glass-expense);
         border-color: transparent;
         color: var(--expense-ink);
     }
@@ -91,20 +92,6 @@
     background: var(--expense);
     color: #fff;
     border-color: var(--expense);
-}
-
-/* Secondary (legacy) — uses subtle surface */
-.btn-secondary {
-    background: var(--surface);
-    color: var(--ink);
-    border-color: var(--hairline);
-}
-
-@media (hover: hover) {
-    .btn-secondary:hover {
-        background: var(--surface-hover);
-        border-color: var(--hairline-strong);
-    }
 }
 
 /* Sizes */
@@ -148,10 +135,7 @@
 }
 
 .btn-primary.btn-loading .btn-spinner,
-.btn--primary.btn-loading .btn-spinner { color: #fff; }
-
-[data-theme="dark"] .btn-primary.btn-loading .btn-spinner,
-[data-theme="dark"] .btn--primary.btn-loading .btn-spinner { color: #14150f; }
+.btn--primary.btn-loading .btn-spinner { color: var(--button-text); }
 
 .btn-danger.btn-loading .btn-spinner,
 .btn--danger.btn-loading .btn-spinner { color: var(--expense-ink); }
@@ -182,13 +166,13 @@
 
 @media (hover: hover) {
     .icon-btn:hover {
-        background: var(--surface-hover);
+        background: var(--glass-selected);
         color: var(--ink);
     }
 }
 
 .icon-btn:active {
-    background: var(--surface-hover);
+    background: var(--glass-selected);
     color: var(--ink);
 }
 
@@ -270,6 +254,7 @@
 
 .switch input:checked + span { background: var(--accent); }
 .switch input:checked + span::before { transform: translateX(18px); }
+.switch input:focus-visible + span { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
 
 /* ── Touch targets ─────────────────────────────────────── */
 

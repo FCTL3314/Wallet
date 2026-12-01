@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { ref, computed, useTemplateRef, onMounted, watch } from 'vue'
 import { balanceSnapshotsApi, type BalanceSnapshot, type BalanceSnapshotCreate } from '../api/balanceSnapshots'
+import { getErrorMessage } from '../api/errors'
+import type { AmountDraft } from '../types'
 import {
   analyticsApi,
   type BalanceByStorageEntry,
   type BalanceByStorageAccount,
+  type BalanceBreakdownItem,
   type GroupBy,
   type SnapshotTimelineEntry,
 } from '../api/analytics'
 import { useReferencesStore } from '../stores/references'
+import { useNotificationsStore } from '../stores/notifications'
 import { fmtAmount, fmtMoney, fmtPeriod, fmtSignedMoney, fmtDate, localDateStr, parseDate } from '../utils/format'
 import { useCrudModal } from '../composables/useCrudModal'
 import { useAsync } from '../composables/useAsync'
@@ -26,10 +30,11 @@ import { useSuccessAnimation } from '../composables/useSuccessAnimation'
 import { PhWallet, PhCaretDown, PhPlus } from '@phosphor-icons/vue'
 import { storageLocationsApi, storageAccountsApi } from '../api/references'
 
-const HINT_TOTAL_BALANCE =
-  'The most recent snapshot of every account, summed per currency. Accounts you have not re-snapshotted keep their last recorded amount, so this is your latest known position rather than a live balance.'
+const HINT_TOTAL_BALANCE = 'Each account contributes its most recent balance across all dates. Totals are shown separately for each currency.'
 
 const refs = useReferencesStore()
+const notifications = useNotificationsStore()
+const needsSetup = computed(() => refs.loaded && !refs.storageAccounts.length)
 const { spawn } = useSuccessAnimation()
 const addBtnRef = useTemplateRef<HTMLElement>('addBtn')
 const {data: balances, execute: loadBalances, error: balancesError} = useAsync(async () => (await analyticsApi.balanceBreakdown()).data)
@@ -76,16 +81,18 @@ const {
   removingId,
   touchedFields,
   saving,
+  dirty,
+  saveError,
   form,
   openCreate: crudOpenCreate,
   openEdit,
   save: crudSave,
   remove: crudRemove,
-} = useCrudModal<BalanceSnapshot, BalanceSnapshotCreate>({
+} = useCrudModal<BalanceSnapshot, AmountDraft<BalanceSnapshotCreate>>({
   defaultForm: () => ({
     storage_account_id: refs.storageAccounts[0]?.id || 0,
     date: localDateStr(),
-    amount: 0,
+    amount: '',
   }),
   toForm: (snap) => ({
     storage_account_id: snap.storage_account_id,
@@ -93,18 +100,21 @@ const {
     amount: snap.amount,
   }),
   onCreate: async (data) => {
-    const { data: result } = await balanceSnapshotsApi.create(data)
-    return result as BalanceSnapshot
+    const { data: result } = await balanceSnapshotsApi.create({ ...data, amount: Number(data.amount) })
+    return result
   },
   onUpdate: async (id, data) => {
-    const { data: result } = await balanceSnapshotsApi.update(id, data)
-    return result as BalanceSnapshot
+    const { data: result } = await balanceSnapshotsApi.update(id, { ...data, amount: Number(data.amount) })
+    return result
   },
   onDelete: async (id) => {
     await balanceSnapshotsApi.delete(id)
   },
-  afterSave: async (isCreate) => {
+  afterSave: async (isCreate, snapshot) => {
     await refreshAfterMutation()
+    if (snapshot.date < dateFrom.value || snapshot.date > dateTo.value) {
+      notifications.add({ type: 'success', title: 'Balance saved', message: 'This date is outside the selected period. Choose All time to see it in the timeline.' })
+    }
     if (isCreate && addBtnRef.value) {
       const rect = addBtnRef.value.getBoundingClientRect()
       spawn({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
@@ -150,12 +160,13 @@ function accountCurrency(accountId: number): string {
 interface LocationCard {
   id: number
   name: string
-  accounts: { id: number; ccy: string; name: string; latest: number | undefined }[]
+  accounts: { id: number; ccy: string; name: string; latest: BalanceBreakdownItem | undefined }[]
 }
 
-const latestAmounts = computed(
-  () => new Map(balances.value?.accounts.map((b) => [b.account_id, b.latest_snapshot_amount])),
+const latestBalances = computed(
+  () => new Map(balances.value?.accounts.map(b => [b.account_id, b])),
 )
+const previousBalance = computed(() => latestBalances.value.get(form.value.storage_account_id))
 
 const locationCards = computed<LocationCard[]>(() =>
   refs.storageLocations.map((loc) => {
@@ -167,7 +178,7 @@ const locationCards = computed<LocationCard[]>(() =>
           id: a.id,
           ccy: cur?.code ?? '?',
           name: cur?.name ?? cur?.code ?? '?',
-          latest: latestAmounts.value.get(a.id),
+          latest: latestBalances.value.get(a.id),
         }
       })
     return { id: loc.id, name: loc.name, accounts }
@@ -176,14 +187,29 @@ const locationCards = computed<LocationCard[]>(() =>
 
 const newLocationName = ref('')
 const showNewLocationDialog = ref(false)
+const setupSaving = ref(false)
+const setupError = ref('')
+
+function openNewLocation() {
+  newLocationName.value = ''
+  setupError.value = ''
+  showNewLocationDialog.value = true
+}
 
 async function createLocation() {
   const name = newLocationName.value.trim()
-  if (!name) return
-  await storageLocationsApi.create({ name })
-  newLocationName.value = ''
-  showNewLocationDialog.value = false
-  await refs.fetchAll()
+  if (!name || setupSaving.value) return
+  setupError.value = ''
+  setupSaving.value = true
+  try {
+    const { data } = await storageLocationsApi.create({ name })
+    refs.storageLocations.push(data)
+    showNewLocationDialog.value = false
+  } catch (error) {
+    setupError.value = getErrorMessage(error)
+  } finally {
+    setupSaving.value = false
+  }
 }
 
 const showNewAccountDialog = ref(false)
@@ -205,17 +231,27 @@ const availableCurrenciesForNewAccount = computed(() => {
 
 function openNewAccount(locationId: number) {
   newAccountLocationId.value = locationId
-  newAccountCurrencyId.value = null
+  const options = availableCurrenciesForNewAccount.value
+  newAccountCurrencyId.value = options.length === 1 ? options[0]!.id : null
+  setupError.value = ''
   showNewAccountDialog.value = true
 }
 
 async function createAccount() {
   const locationId = newAccountLocationId.value
   const currencyId = newAccountCurrencyId.value
-  if (!locationId || !currencyId) return
-  await storageAccountsApi.create({ storage_location_id: locationId, currency_id: currencyId })
-  showNewAccountDialog.value = false
-  await refs.fetchAll()
+  if (!locationId || !currencyId || setupSaving.value) return
+  setupSaving.value = true
+  setupError.value = ''
+  try {
+    const { data } = await storageAccountsApi.create({ storage_location_id: locationId, currency_id: currencyId })
+    refs.storageAccounts.push(data)
+    showNewAccountDialog.value = false
+  } catch (error) {
+    setupError.value = getErrorMessage(error)
+  } finally {
+    setupSaving.value = false
+  }
 }
 
 const distinctSnapshotDates = computed(() => timeline.value.length)
@@ -229,17 +265,13 @@ const totalEntries = computed(() =>
     .sort((a, b) => a.code.localeCompare(b.code)),
 )
 
-function openCreate() {
-  if (!refs.storageAccounts.length) return
-  crudOpenCreate()
-  form.value.amount = latestAmounts.value.get(form.value.storage_account_id) ?? 0
+function openCreate(accountId = refs.storageAccounts[0]?.id) {
+  if (accountId) crudOpenCreate({ storage_account_id: accountId })
 }
 
-watch(() => form.value.storage_account_id, (accountId) => {
-  if (!editing.value) {
-    form.value.amount = latestAmounts.value.get(accountId) ?? 0
-  }
-})
+function clearNewAmount() {
+  if (!editing.value) form.value.amount = ''
+}
 
 async function save() {
   if (formErrors.value.amount) {
@@ -266,7 +298,7 @@ async function refreshAfterMutation() {
   if (dateFrom.value === previous[0] && dateTo.value === previous[1]) await load()
 }
 
-useCreateShortcut(() => refs.loaded && !!balances.value, openCreate)
+useCreateShortcut(() => refs.loaded, openCreate)
 onMounted(() => {
   loadBalances()
   initRange()
@@ -276,7 +308,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
 
 <template>
   <div class="sections">
-  <BaseCard>
+  <BaseCard v-if="!needsSetup">
     <PeriodFilterBar
       v-model:dateFrom="dateFrom"
       v-model:dateTo="dateTo"
@@ -284,7 +316,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
       v-model:activePreset="activePreset"
       :allRange="allRange"
     >
-      <div ref="addBtn" data-onboarding="add-snapshot-btn"><BaseButton variant="primary" size="sm" :disabled="!refs.storageAccounts.length || !balances" @click="openCreate">+ Add Snapshot</BaseButton></div>
+      <div ref="addBtn" data-onboarding="add-snapshot-btn"><BaseButton variant="primary" size="sm" :disabled="!refs.storageAccounts.length" @click="openCreate()">+ Add Snapshot</BaseButton></div>
     </PeriodFilterBar>
   </BaseCard>
 
@@ -294,11 +326,16 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
       <button class="btn btn--sm" @click="refreshAfterMutation">Retry</button>
     </div>
   </BaseCard>
-  <p v-if="refs.loaded && !refs.storageAccounts.length" class="card">
-    Create a storage account to record a snapshot. <RouterLink to="/references?tab=accounts">Set up accounts</RouterLink>
-  </p>
+  <BaseCard v-if="needsSetup">
+    <div class="empty">
+      <div class="empty-illust"><PhWallet :size="34" weight="duotone" /></div>
+      <p class="empty-title">Track your first balance</p>
+      <p class="empty-sub">Set up an account, then record how much it holds on a given date.</p>
+      <RouterLink to="/references?tab=accounts" class="btn btn--primary">Set up an account</RouterLink>
+    </div>
+  </BaseCard>
 
-  <div class="kpis">
+  <div v-if="!needsSetup" class="kpis">
     <BaseStatCard label="Latest balance" :hint="HINT_TOTAL_BALANCE">
       <template v-if="!totalEntries.length">
         <div class="stat-value">—</div>
@@ -319,15 +356,15 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
     </BaseStatCard>
     <BaseStatCard label="Locations">
       <div class="stat-value">{{ refs.storageLocations.length }}</div>
-      <div class="stat-foot"><span class="muted">{{ refs.storageAccounts.length }} accounts</span></div>
+      <div class="stat-foot"><span class="muted">{{ refs.storageAccounts.length }} {{ refs.storageAccounts.length === 1 ? 'account' : 'accounts' }}</span></div>
     </BaseStatCard>
-    <BaseStatCard label="Snapshot sets">
+    <BaseStatCard label="Days recorded">
       <div class="stat-value">{{ history ? distinctSnapshotDates : '—' }}</div>
-      <div v-if="history" class="stat-foot"><span class="muted">{{ totalKpiCount }} rows total</span></div>
+      <div v-if="history" class="stat-foot"><span class="muted">{{ totalKpiCount }} {{ totalKpiCount === 1 ? 'balance' : 'balances' }} recorded in this period</span></div>
     </BaseStatCard>
   </div>
 
-  <div class="locations-grid">
+  <div v-if="!needsSetup" class="locations-grid">
     <div v-for="loc in locationCards" :key="loc.id" class="card location-card">
       <div class="row-between location-card-head">
         <div class="row">
@@ -338,8 +375,13 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
       <div class="stack location-accounts">
         <div v-if="!loc.accounts.length" class="muted location-empty">No accounts yet</div>
         <div v-for="acc in loc.accounts" :key="acc.id" class="row-between location-acc-row">
-          <span class="muted">{{ acc.name }}</span>
-          <span class="num location-acc-val">{{ acc.latest === undefined ? '—' : fmtMoney(acc.latest, acc.ccy) }}</span>
+          <div class="location-acc-detail">
+            <span>{{ acc.name }}</span>
+            <small v-if="acc.latest" class="muted">{{ fmtDate(acc.latest.latest_snapshot_date) }}</small>
+            <small v-else class="muted">{{ balances ? 'No balance recorded' : balancesError ? 'Balance unavailable' : 'Loading balance…' }}</small>
+          </div>
+          <span v-if="acc.latest" class="num location-acc-val">{{ fmtMoney(acc.latest.latest_snapshot_amount, acc.ccy) }}</span>
+          <button type="button" class="record-balance" :aria-label="`Record balance for ${loc.name} ${acc.ccy}`" @click="openCreate(acc.id)">Record</button>
         </div>
       </div>
       <button
@@ -355,14 +397,14 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
     <button
       class="card location-add"
       type="button"
-      @click="showNewLocationDialog = true"
+      @click="openNewLocation"
     >
       <PhPlus :size="18" weight="bold" />
       <span>New location</span>
     </button>
   </div>
 
-  <BaseDataTable v-if="!error" :title="`Balances by storage · closing ${groupBy} balances`" :loading="loading" :empty="!storageData.length" empty-message="No balance data for selected period.">
+  <BaseDataTable v-if="!needsSetup && !error" :title="`Account balances at ${groupBy} end`" :loading="loading" :empty="!storageData.length" empty-message="No recorded balances for this period.">
     <template #head>
       <tr>
         <th>Period</th>
@@ -392,7 +434,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
       <div>
         <div class="label">History</div>
         <div class="snap-subtitle">Snapshot timeline</div>
-        <div class="muted snap-hint">Each entry is one moment in time across every account. Movement is measured the same way the dashboard measures profit, so an account tracked for the first time counts as opening capital rather than a gain. Expand a date to edit or delete the snapshots taken that day.</div>
+        <div class="muted snap-hint">Choose a date to see or edit its recorded balances. An account’s first balance counts as opening capital.</div>
       </div>
     </div>
     <div class="snap-timeline">
@@ -466,6 +508,8 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
                 </div>
                 <EditDeleteActions
                   v-if="r.snapshot_id !== null"
+                  :item-name="`${fmtMoney(r.amount, r.currency)} in ${r.label} on ${fmtDate(set.date)}`"
+                  :deleting="r.snapshot_id === removingId"
                   @edit="openEdit(snapshotOf(set.date, r)!)"
                   @confirm="crudRemove(r.snapshot_id)"
                 />
@@ -478,42 +522,48 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
   </BaseCard>
   </div>
 
-  <BaseModal :show="showNewLocationDialog" title="New storage location" @close="showNewLocationDialog = false" @submit="createLocation">
+  <BaseModal :show="showNewLocationDialog" title="New storage location" submit-label="Add location" :dirty="!!newLocationName.trim()" :submit-disabled="!newLocationName.trim()" :submitting="setupSaving" :submit-error="setupError" @close="showNewLocationDialog = false" @submit="createLocation">
     <div class="form-group">
       <label for="new-location-name">Name</label>
-      <input id="new-location-name" v-model="newLocationName" type="text" placeholder="e.g. Revolut" required />
+      <input id="new-location-name" v-model="newLocationName" type="text" maxlength="100" placeholder="e.g. Revolut" required />
     </div>
   </BaseModal>
 
   <BaseModal
     :show="showNewAccountDialog"
     :submit-disabled="!newAccountCurrencyId"
+    :show-submit="!!availableCurrenciesForNewAccount.length"
+    :cancel-label="availableCurrenciesForNewAccount.length ? 'Cancel' : 'Close'"
+    :submitting="setupSaving"
+    :submit-error="setupError"
+    submit-label="Add account"
     :title="`New account in ${newAccountLocationName}`"
     @close="showNewAccountDialog = false"
     @submit="createAccount"
   >
     <div class="form-group">
-      <label for="new-account-currency">Currency</label>
-      <select id="new-account-currency" v-model.number="newAccountCurrencyId" required>
+      <label v-if="availableCurrenciesForNewAccount.length" for="new-account-currency">Currency</label>
+      <select v-if="availableCurrenciesForNewAccount.length" id="new-account-currency" v-model.number="newAccountCurrencyId" required>
         <option :value="null" disabled>Select a currency</option>
         <option v-for="cur in availableCurrenciesForNewAccount" :key="cur.id" :value="cur.id">
           {{ cur.code }}<template v-if="cur.name"> — {{ cur.name }}</template>
         </option>
       </select>
-      <p v-if="!availableCurrenciesForNewAccount.length" class="field-error">
+      <p v-else class="field-hint">
         {{
           refs.currencies.length
             ? 'This location already has an account in every currency you track.'
-            : 'Add a currency in References before creating an account.'
+            : 'Choose a currency to use in this account.'
         }}
+        <RouterLink to="/references?tab=currencies">Add a currency</RouterLink>
       </p>
     </div>
   </BaseModal>
 
-  <BaseModal :show="showModal" :submitting="saving" :title="`${editing ? 'Edit' : 'New'} Balance Snapshot`" @close="showModal = false" @submit="save">
+  <BaseModal :show="showModal" :submitting="saving" :dirty="dirty" :submit-error="saveError" :submit-label="editing ? 'Save changes' : 'Record balance'" :title="`${editing ? 'Edit' : 'New'} Balance Snapshot`" @close="showModal = false" @submit="save">
     <div class="form-group">
       <label for="snapshot-storage_account_id">Account</label>
-      <select id="snapshot-storage_account_id" v-model.number="form.storage_account_id" required>
+      <select id="snapshot-storage_account_id" v-model.number="form.storage_account_id" required @change="clearNewAmount">
         <option v-for="acc in refs.storageAccounts" :key="acc.id" :value="acc.id">
           {{ refs.storageAccountLabel(acc) }}
         </option>
@@ -527,13 +577,20 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
       <label for="snapshot-amount">{{ amountFieldLabel }}</label>
       <input
         id="snapshot-amount" v-model.number="form.amount"
+        data-initial-focus
         type="number"
-        step="any"
+        step="0.00000001"
         required
         :class="{ 'input-invalid': formErrors.amount && touchedFields.has('amount') }"
+        :aria-invalid="!!formErrors.amount && touchedFields.has('amount')"
+        :aria-describedby="formErrors.amount && touchedFields.has('amount') ? 'snapshot-amount-error' : undefined"
         @blur="touchedFields = new Set([...touchedFields, 'amount'])"
       />
-      <p v-if="formErrors.amount && touchedFields.has('amount')" class="field-error">{{ formErrors.amount }}</p>
+      <div v-if="!editing && previousBalance" class="previous-balance field-hint">
+        <span>{{ fmtMoney(previousBalance.latest_snapshot_amount, previousBalance.currency) }} on {{ fmtDate(previousBalance.latest_snapshot_date) }}</span>
+        <button type="button" class="btn btn--sm" @click="form.amount = previousBalance!.latest_snapshot_amount">Use last balance</button>
+      </div>
+      <p v-if="formErrors.amount && touchedFields.has('amount')" id="snapshot-amount-error" class="field-error">{{ formErrors.amount }}</p>
     </div>
   </BaseModal>
 </template>
@@ -551,24 +608,39 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
   min-height: 180px;
 }
 .location-card-head { gap: 10px; }
+.location-card-head .row { min-width: 0; }
 .location-icon {
   width: 36px;
   height: 36px;
   border-radius: 11px;
-  background: var(--accent-soft);
+  background: var(--glass-accent);
   color: var(--accent-ink);
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
 .location-name {
+  overflow-wrap: anywhere;
   font-weight: 600;
   font-family: var(--font-display);
   letter-spacing: -0.005em;
 }
 .location-accounts { gap: 6px; }
 .location-acc-row { font-size: 13px; }
-.location-acc-val { font-weight: 500; }
+.location-acc-detail { display: grid; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.record-balance {
+  padding: 5px 8px;
+  border-radius: var(--r-pill);
+  color: var(--accent-ink);
+  background: var(--glass-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.previous-balance { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.field-hint { color: var(--ink-2); font-size: 13px; margin-top: 8px; }
+.field-hint a { color: var(--accent-ink); }
+@media (max-width: 640px) { .record-balance { min-height: 44px; } }
+.location-acc-val { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
 .location-empty {
   font-size: 12px;
   font-style: italic;
@@ -582,7 +654,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
   padding: 8px 12px;
   border: 1px dashed var(--hairline-strong);
   border-radius: var(--r-inner);
-  background: transparent;
+  background: var(--glass-control);
   color: var(--ink-3);
   font-family: var(--font-sans);
   font-size: 12px;
@@ -595,12 +667,12 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
 .location-add-acc:focus-visible {
   border-color: var(--accent);
   color: var(--accent-ink);
-  background: var(--accent-soft);
+  background: var(--glass-accent);
 }
 
 .location-add {
   border: 1.5px dashed var(--hairline-strong);
-  background: transparent;
+  background: var(--glass-control);
   box-shadow: none;
   display: flex;
   align-items: center;
@@ -609,7 +681,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
   min-height: 180px;
   color: var(--ink-3);
   cursor: pointer;
-  transition: all var(--t-fast) var(--ease);
+  transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
   font-size: 14px;
   font-weight: 500;
   font-family: var(--font-sans);
@@ -617,7 +689,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
 .location-add:focus-visible {
   border-color: var(--accent);
   color: var(--accent-ink);
-  background: var(--accent-soft);
+  background: var(--glass-accent);
 }
 
 @media (hover: hover) {
@@ -625,7 +697,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
   .location-add:hover {
     border-color: var(--accent);
     color: var(--accent-ink);
-    background: var(--accent-soft);
+    background: var(--glass-accent);
   }
 }
 
@@ -658,7 +730,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  background: var(--surface);
+  background: var(--glass-control);
   border: 1px solid var(--hairline);
   display: grid;
   place-items: center;
@@ -666,7 +738,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
   color: var(--accent-ink);
 }
 .snap-cell-meta { gap: 1px; min-width: 0; flex: 1; }
-.snap-cell-name { font-weight: 500; font-size: 13px; }
+.snap-cell-name { font-weight: 500; font-size: 13px; overflow-wrap: anywhere; }
 .snap-cell-foot {
   display: flex;
   align-items: flex-end;

@@ -15,13 +15,13 @@ table.data-table th,
 .table th {
     text-align: left;
     padding: 12px 16px;
-    color: var(--ink-3);
+    color: var(--ink-2);
     font-size: 11px;
     font-weight: 500;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     border-bottom: 1px solid var(--hairline);
-    background: var(--surface);
+    background: var(--glass-control);
     white-space: nowrap;
 }
 
@@ -48,10 +48,7 @@ table.data-table tbody tr,
 
 @media (hover: hover) {
     table.data-table tbody tr:hover,
-    .table tbody tr:hover { --row-bg: var(--surface-2); }
-
-    table.data-table tbody tr:hover td,
-    .table tbody tr:hover { background: var(--surface-2); }
+    .table tbody tr:hover { background: var(--glass-control); }
 }
 
 table.data-table tbody tr:last-child td,
@@ -73,7 +70,7 @@ table.data-table td.col-num,
     border-top: 1.5px solid var(--hairline-strong);
     padding-top: 14px;
     padding-bottom: 14px;
-    background: var(--surface-2);
+    background: var(--glass-control);
     font-size: 12px;
     border-bottom: 0;
 }
@@ -102,9 +99,9 @@ li.row-card.row-new {
 }
 
 @keyframes row-card-new {
-    0%   { opacity: 0; transform: translateY(-8px); box-shadow: 0 0 0 2px rgba(var(--color-accent-rgb), 0.45); }
-    35%  { opacity: 1; transform: translateY(0);    box-shadow: 0 0 0 2px rgba(var(--color-accent-rgb), 0.30); }
-    100% { box-shadow: 0 0 0 2px rgba(var(--color-accent-rgb), 0); }
+    0%   { opacity: 0; transform: translateY(-8px); box-shadow: 0 0 0 2px var(--accent); }
+    35%  { opacity: 1; transform: translateY(0);    box-shadow: 0 0 0 2px var(--accent-soft-2); }
+    100% { box-shadow: 0 0 0 2px transparent; }
 }
 
 /* ── Skeleton rows ─────────────────────────────────────── */
@@ -123,10 +120,10 @@ tr.skeleton-tr:last-child td { border-bottom: none; }
     border-radius: 6px;
     background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-hover) 50%, var(--surface-2) 75%);
     background-size: 200% 100%;
-    animation: shimmer 1.4s ease infinite;
+    animation: table-shimmer 1.4s ease infinite;
 }
 
-@keyframes shimmer {
+@keyframes table-shimmer {
     0%   { background-position: 200% 0; }
     100% { background-position: -200% 0; }
 }
@@ -174,7 +171,7 @@ td.table-empty-cell {
 
 @media (hover: hover) {
     .expand-btn:hover {
-        background: var(--surface-hover);
+        background: var(--glass-selected);
         color: var(--ink);
     }
 }
@@ -184,12 +181,13 @@ td.table-empty-cell {
 /* ── Sortable column headers (TanStack) ────────────────── */
 
 table.data-table th.th-sortable {
+    position: relative;
     cursor: pointer;
     user-select: none;
 }
 
 @media (hover: hover) {
-    table.data-table th.th-sortable:hover { background: var(--surface-2); }
+    table.data-table th.th-sortable:hover { background: var(--glass-selected); }
 }
 
 /* ── Horizontal scroll affordance ──────────────────────── */
@@ -217,12 +215,12 @@ table.data-table th.th-sortable {
 
 .table-scroll-fade--start {
     left: 0;
-    background: linear-gradient(to right, var(--surface), transparent);
+    background: linear-gradient(to right, var(--glass-raised), transparent);
 }
 
 .table-scroll-fade--end {
     right: 0;
-    background: linear-gradient(to left, var(--surface), transparent);
+    background: linear-gradient(to left, var(--glass-raised), transparent);
 }
 
 .table-scroll-wrap.can-scroll-start .table-scroll-fade--start,
@@ -255,13 +253,13 @@ table.data-table th.th-sortable {
 
 .cards-sort-dir {
     flex-shrink: 0;
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
     display: grid;
     place-items: center;
-    border: 1px solid var(--hairline);
+    border: 1px solid var(--glass-edge);
     border-radius: var(--r-chip);
-    background: var(--surface);
+    background: var(--glass-control);
     color: var(--ink-2);
     font-size: 14px;
     line-height: 1;
@@ -287,7 +285,8 @@ table.data-table th.th-sortable {
     align-items: flex-start;
     gap: 10px;
     padding: 12px 14px;
-    background: var(--surface-2);
+    background: var(--glass-control);
+    border: 1px solid var(--glass-edge);
     border-radius: var(--r-inner);
 }
 
@@ -350,6 +349,7 @@ table.data-table th.th-sortable {
 
 .row-card-actions {
     flex-shrink: 0;
+    max-width: 100%;
     align-self: center;
 }
 
@@ -360,6 +360,8 @@ table.data-table th.th-sortable {
 /* ── Responsive ────────────────────────────────────────── */
 
 @media (max-width: 640px) {
+    .row-card:has([data-confirm-pending]) { flex-wrap: wrap; }
+    .row-card-actions:has([data-confirm-pending]) { flex-basis: 100%; text-align: right; }
     .toolbar { gap: 8px; }
     table.data-table th,
     table.data-table td,
@@ -388,23 +390,23 @@ table.data-table th.th-sortable {
         position: sticky;
         left: 0;
         z-index: 2;
-        background: var(--row-bg, var(--surface));
     }
 
     .table-scroll-wrap--sticky table.data-table thead th:first-child { z-index: 3; }
 
-    .table-scroll-wrap--sticky table.data-table tfoot td:first-child {
-        background: var(--row-bg, var(--surface-2));
-    }
-
     .table-scroll-wrap--sticky.can-scroll-start table.data-table th:first-child,
     .table-scroll-wrap--sticky.can-scroll-start table.data-table td:first-child {
+        background: var(--surface);
         box-shadow: 6px 0 8px -7px rgba(0, 0, 0, 0.30);
+    }
+
+    .table-scroll-wrap--sticky.can-scroll-start table.data-table tfoot td:first-child {
+        background: var(--surface-2);
     }
 }
 
 @media (max-width: 640px) and (hover: hover) {
-    .table-scroll-wrap--sticky table.data-table tbody tr:hover td:first-child {
+    .table-scroll-wrap--sticky.can-scroll-start table.data-table tbody tr:hover td:first-child {
         background: var(--surface-2);
     }
 }

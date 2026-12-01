@@ -13,10 +13,17 @@
     <!-- Anti-FOUC: apply saved theme before first paint -->
     <script>
       (function () {
-        var mode = localStorage.getItem('theme-mode') || 'light';
+        var theme = localStorage.getItem('theme-preference');
+        var mode = theme === 'system'
+          ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          : theme || localStorage.getItem('theme-mode') || 'light';
         var hue = parseInt(localStorage.getItem('theme-hue'), 10);
         if (!Number.isFinite(hue)) hue = 150;
         var r = document.documentElement;
+        var surfaces = localStorage.getItem('surface-preference');
+        r.dataset.surfaces = surfaces === 'glass' || surfaces === 'solid'
+          ? surfaces
+          : window.matchMedia('(prefers-reduced-transparency: reduce)').matches ? 'solid' : 'glass';
         r.dataset.theme = mode;
         if (mode === 'dark') {
           r.style.setProperty('--accent',        'oklch(74% 0.17 ' + hue + ')');

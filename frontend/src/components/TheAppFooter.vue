@@ -38,8 +38,7 @@ const apiTitle = computed(() =>
 </script>
 
 <template>
-  <footer class="app-footer">
-    <div class="footer-gradient" />
+  <footer class="app-footer card card--flush">
     <div class="footer-inner">
       <span class="footer-brand">Wallet</span>
       <div class="footer-meta">
@@ -68,22 +67,7 @@ const apiTitle = computed(() =>
 
 <style scoped>
 .app-footer {
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card-solid);
-  overflow: hidden;
   margin-top: var(--gap-section);
-}
-
-.footer-gradient {
-  height: 2px;
-  background: linear-gradient(
-    90deg,
-    var(--color-accent) 0%,
-    var(--color-cyan) 50%,
-    var(--color-income) 100%
-  );
 }
 
 .footer-inner {
@@ -99,7 +83,7 @@ const apiTitle = computed(() =>
   font-size: 0.9375rem;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--color-accent);
+  color: var(--accent-ink);
 }
 
 .footer-meta {
@@ -118,9 +102,10 @@ const apiTitle = computed(() =>
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border: 1px solid var(--hairline);
+  background: var(--glass-control);
+  border: 1px solid var(--glass-edge);
   border-radius: var(--r-pill);
-  color: var(--text-label);
+  color: var(--ink-2);
   text-decoration: none;
   transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }

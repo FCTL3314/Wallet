@@ -1,5 +1,12 @@
-import type { RateCoverage } from '../../../api/analytics'
-import { localDateStr } from '../../../utils/format'
+import type { GroupBy, RateCoverage } from '../../../api/analytics'
+import { localDateStr, parseDate } from '../../../utils/format'
+
+export function historicalQuoteDate(period: string, group: GroupBy, today = localDateStr()): string | undefined {
+  const start = parseDate(period)
+  const months = { month: 1, quarter: 3, year: 12 }[group]
+  const end = localDateStr(new Date(start.getFullYear(), start.getMonth() + months, 0))
+  return end < today ? end : undefined
+}
 
 export function ratesAsOf(coverage: RateCoverage | null): string | null {
   if (!coverage) return null

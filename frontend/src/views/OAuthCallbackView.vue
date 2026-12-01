@@ -17,7 +17,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   profile:
     'The provider did not return your account details. Please try again in a moment.',
   email_taken:
-    'An account with this email already exists. Log in with your password first, then link this provider from Settings.',
+    'An account with this email already exists. Use the same sign-in method you used to create it.',
 }
 
 const FALLBACK_ERROR =

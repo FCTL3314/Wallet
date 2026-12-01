@@ -21,6 +21,16 @@ export interface ForecastChartInput {
 
 const BAND_SERIES_ID = 'forecast-band'
 
+const tooltipSurface = {
+  renderMode: 'html',
+  confine: true,
+  backgroundColor: 'var(--glass-raised)',
+  borderColor: 'var(--glass-edge)',
+  borderRadius: 12,
+  textStyle: { color: 'var(--ink)', fontFamily: 'var(--font-sans)' },
+  extraCssText: 'box-shadow:var(--glass-shadow);-webkit-backdrop-filter:var(--glass-filter);backdrop-filter:var(--glass-filter);',
+}
+
 interface TooltipParam {
   dataIndex: number
   axisValue: string
@@ -42,22 +52,16 @@ export function buildLineChartOption(
   breakdownByIndex?: (TooltipBreakdownRow[] | null)[],
   extraSeries: unknown[] = [],
 ) {
-  const textMuted = isDark ? 'rgba(255,255,255,0.68)' : 'rgba(0,0,0,0.60)'
+  const textMuted = isDark ? '#c4c3ba' : '#555650'
   const lineColor = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)'
   const splitColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)'
   const crossColor = isDark ? 'rgba(255,255,255,0.20)' : 'rgba(0,0,0,0.15)'
-  const tooltipBg = isDark ? 'rgba(30,30,34,0.96)' : '#ffffff'
-  const tooltipBorder = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)'
-  const tooltipText = isDark ? 'rgba(255,255,255,0.92)' : 'rgba(0,0,0,0.85)'
   const fmt = (v: number) => fmtMoney(Number(v), currencyCode)
   return {
     grid: { left: 16, right: 24, bottom: 8, top: 36, containLabel: true },
     tooltip: {
+      ...tooltipSurface,
       trigger: 'axis',
-      confine: true,
-      backgroundColor: tooltipBg,
-      borderColor: tooltipBorder,
-      textStyle: { color: tooltipText },
       axisPointer: { type: 'cross', crossStyle: { color: crossColor } },
       formatter: (params: TooltipParam[]) => {
         const p = params.find(
@@ -186,16 +190,10 @@ export function buildDonutChartOption(
   currencyCode: string | null,
   isDark = false,
 ) {
-  const tooltipBg = isDark ? 'rgba(30,30,34,0.96)' : '#ffffff'
-  const tooltipBorder = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)'
-  const tooltipText = isDark ? 'rgba(255,255,255,0.92)' : 'rgba(0,0,0,0.85)'
   return {
     tooltip: {
+      ...tooltipSurface,
       trigger: 'item',
-      confine: true,
-      backgroundColor: tooltipBg,
-      borderColor: tooltipBorder,
-      textStyle: { color: tooltipText },
       formatter: (params: { name: string; value: number; percent: number }) =>
         `${format.encodeHTML(params.name)}: <b>${format.encodeHTML(fmtMoney(Number(params.value), currencyCode))}</b> (${params.percent}%)`,
     },
@@ -213,7 +211,7 @@ export function buildDonutChartOption(
         })),
         label: { show: false },
         emphasis: {
-          label: { show: true, fontSize: 13, fontWeight: 'bold' },
+          label: { show: true, color: isDark ? '#ecebe3' : '#1c1d1a', fontSize: 13, fontWeight: 'bold' },
           itemStyle: { shadowBlur: 10, shadowOffsetX: 0, shadowColor: 'rgba(0,0,0,0.15)' },
         },
       },
