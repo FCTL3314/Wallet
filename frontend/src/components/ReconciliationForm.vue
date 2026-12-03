@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { balanceSnapshotsApi } from '../api/balanceSnapshots'
 import { getErrorMessage } from '../api/errors'
 import { useAsync } from '../composables/useAsync'
@@ -9,7 +9,7 @@ import { fmtDate } from '../utils/format'
 import BaseButton from './BaseButton.vue'
 import BaseModal from './BaseModal.vue'
 
-const props = defineProps<{ initialDate: string; preferredAccount?: number }>()
+const props = defineProps<{ initialDate: string; preferredAccount?: number; completeMissing?: boolean }>()
 const emit = defineEmits<{ close: []; saved: [report: Reconciliation] }>()
 const selectedDate = ref(props.initialDate)
 const pendingDate = ref<string | null>(null)
@@ -20,9 +20,21 @@ const {data: report, error, loading, execute} = useAsync(async () => (
   await balanceSnapshotsApi.reconciliation(selectedDate.value)
 ).data)
 
-const accounts = computed(() => eligibleAccounts(report.value?.accounts ?? [], props.preferredAccount))
+const amountInputs = useTemplateRef<HTMLInputElement[]>('amountInputs')
+const accounts = computed(() => {
+  const eligible = eligibleAccounts(report.value?.accounts ?? [], props.preferredAccount)
+  if (!props.completeMissing) return eligible
+  return eligible.filter(account => account.track_balance && account.amount === null &&
+    (props.preferredAccount === undefined || props.preferredAccount === account.account_id))
+})
 const changes = computed(() => reconciliationChanges(accounts.value, drafts.value))
 const dirty = computed(() => changes.value.length > 0)
+
+watch(report, async () => {
+  if (!props.completeMissing || !accounts.value.length) return
+  await nextTick()
+  amountInputs.value?.find(input => input.id === `reconciliation-${accounts.value[0]?.account_id}`)?.focus()
+})
 
 function updateAmount(account: ReconciliationAccount, value: string) {
   drafts.value[account.account_id] = { value, expected: account.amount_text }
@@ -72,11 +84,13 @@ async function save() {
 </script>
 
 <template>
-  <BaseModal :show="true" title="Reconcile balances" submit-label="Save balances"
+  <BaseModal :show="true" :title="completeMissing ? 'Complete reconciliation' : 'Reconcile balances'" submit-label="Save balances"
+    :cancel-label="completeMissing ? 'Back to summary' : 'Cancel'"
     :dirty="dirty" :submitting="saving" :submit-error="saveError"
     :submit-disabled="loading || pendingDate !== null || !changes.length || report?.date !== selectedDate"
     @close="emit('close')" @submit="save">
-    <div class="form-group">
+    <p v-if="completeMissing"><time :datetime="selectedDate">{{ fmtDate(selectedDate) }}</time></p>
+    <div v-else class="form-group">
       <label for="reconciliation-date">Date</label>
       <input id="reconciliation-date" :value="selectedDate" type="date" required :disabled="saving" @change="changeDate" />
       <div v-if="pendingDate !== null" role="alert">
@@ -88,11 +102,12 @@ async function save() {
     <p v-if="loading" role="status">Loading balances…</p>
     <div v-else-if="error" role="alert">{{ error }} <BaseButton size="sm" @click="execute">Retry</BaseButton></div>
     <template v-else-if="report?.date === selectedDate">
-      <p v-if="accounts.length" class="field-hint">Enter the balances you checked. Leave the other rows as they are.</p>
-      <p v-else class="field-hint">Select a balance-tracked account in Accounts &amp; currencies to start reconciling.</p>
+      <p v-if="!accounts.length && completeMissing" class="field-hint">No balances are missing for this selection.</p>
+      <p v-else-if="accounts.length && !preferredAccount" class="field-hint">Enter the balances you checked. Leave the other rows as they are.</p>
+      <p v-else-if="!accounts.length" class="field-hint">Select a balance-tracked account in Accounts &amp; currencies to start reconciling.</p>
       <div v-for="account in accounts" :key="account.account_id" class="form-group reconciliation-row">
         <label :for="`reconciliation-${account.account_id}`">{{ account.label }}</label>
-        <input :id="`reconciliation-${account.account_id}`" type="number" step="0.00000001"
+        <input ref="amountInputs" :id="`reconciliation-${account.account_id}`" type="number" step="0.00000001"
           :value="drafts[account.account_id]?.value ?? account.amount_text ?? ''" :disabled="saving"
           @input="updateAmount(account, ($event.target as HTMLInputElement).value)" />
         <small v-if="account.amount !== null" class="field-hint">Already recorded for this date. Edit the amount to correct it.</small>

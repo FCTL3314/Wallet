@@ -62,7 +62,7 @@ const steps: OnboardingStep[] = [
   {
     icon: PhCurrencyDollar,
     title: 'Add your currencies',
-    description: 'Each account has a currency. Wallet uses your base currency when it combines balances on the dashboard.',
+    description: 'Each account has a currency. Wallet uses your base currency when it combines balances in Analytics.',
     tip: 'Search for a code or name, choose a match, then select “Add currency”. Use the custom option for a currency missing from the catalog.',
     location: { path: '/references', query: { tab: 'currencies' } },
     target: 'currencies-section',
@@ -89,7 +89,7 @@ const steps: OnboardingStep[] = [
   {
     icon: PhBriefcase,
     title: 'Add Income Sources',
-    description: 'Income sources describe where your money comes from — salary, freelance, dividends. You pick one every time you record income, and the Dashboard breaks your earnings down by them.',
+    description: 'Income sources describe where your money comes from, such as salary, freelance work or dividends. Analytics shows how much you received from each source.',
     tip: 'Enter a name, such as Salary, and select “Add source”. You can reuse this source for each payment.',
     location: { path: '/references', query: { tab: 'income' } },
     target: 'income-sources-section',
@@ -107,7 +107,7 @@ const steps: OnboardingStep[] = [
   {
     icon: PhChartBar,
     title: 'Take Balance Snapshots',
-    description: 'A balance snapshot records how much sits in each account at a point in time. Snapshots power the net worth chart and the profit figures on the Dashboard.',
+    description: 'A balance snapshot records how much sits in each account at a point in time. Analytics uses these balances to show how your money changes over time.',
     tip: 'Use the add button in the page header, choose an account and enter its current balance. Repeat once a month to build up history.',
     location: { path: '/balance-snapshots' },
     target: 'add-snapshot-btn',
@@ -125,10 +125,10 @@ const steps: OnboardingStep[] = [
   {
     icon: PhChartLine,
     title: 'Explore the dashboard',
-    description: 'An empty dashboard shows your next setup step. After you record a balance or income, you can review trends and totals here.',
-    tip: 'Once you have data, choose a reporting period and select a row in the summary to see how its amounts were calculated.',
+    description: 'Your dashboard shows income this month, your three latest payments and your last balance check.',
+    tip: 'Open Analytics to compare periods, explore trends and see how your figures were calculated.',
     location: { path: '/' },
-    target: 'dashboard-period-filter',
+    target: 'open-analytics',
     badge: 'Step 8',
   },
   {

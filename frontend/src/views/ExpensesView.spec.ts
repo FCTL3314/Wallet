@@ -18,7 +18,7 @@ it('chooses a category currency independently of the reporting currency and reus
   const category = { id: 1, name: 'Hosting', budgeted_amount: 10, currency_code: 'USD', tags: ['Work'] }
   const plan = { total: 10, totals: { USD: 10 }, unassigned_amount: 0, missing_rates: [] }
   get.mockResolvedValue({ data: {
-    ...plan, items: [category], currency: 'USD', by_tag: [{ ...plan, count: 1, tag: 'Work' }], stale_rates: [],
+    ...plan, items: [category], currency: 'USD', by_tag: [{ ...plan, count: 1, tag: 'Work', category_ids: [1] }], stale_rates: [],
   } })
   post.mockResolvedValue({ data: { ...category, id: 2 } })
   const view = mount(ExpensesView, { global: {

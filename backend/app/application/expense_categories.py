@@ -11,6 +11,9 @@ class ExpenseCategoryStore[CategoryT](Protocol):
         self, user_id: int, resource_id: int, changes: dict
     ) -> CategoryT: ...
     async def delete(self, user_id: int, resource_id: int) -> None: ...
+    async def assign_tag(
+        self, user_id: int, category_ids: set[int], tag: str
+    ) -> None: ...
 
 
 class ExpenseCategoryService[CategoryT]:
@@ -43,3 +46,6 @@ class ExpenseCategoryService[CategoryT]:
 
     async def delete(self, user_id: int, category_id: int) -> None:
         await self._store.delete(user_id, category_id)
+
+    async def assign_tag(self, user_id: int, category_ids: set[int], tag: str) -> None:
+        await self._store.assign_tag(user_id, category_ids, tag)

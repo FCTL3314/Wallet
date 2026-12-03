@@ -6,6 +6,7 @@ from app.api.container import ExpenseCategories
 from app.core.dependencies import get_current_user
 from app.models import User
 from app.schemas.expense_category import (
+    AssignExpenseTag,
     ExpenseCategoryCreate,
     ExpenseCategoryResponse,
     ExpenseCategoryUpdate,
@@ -27,6 +28,13 @@ async def create_category(
     body: ExpenseCategoryCreate, user: CurrentUser, service: ExpenseCategories
 ):
     return await service.create(user.id, user.base_currency_code, body.model_dump())
+
+
+@router.post("/assign-tag", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+async def assign_tag(
+    body: AssignExpenseTag, user: CurrentUser, service: ExpenseCategories
+) -> None:
+    await service.assign_tag(user.id, body.category_ids, body.tag)
 
 
 @router.put("/{category_id}", response_model=ExpenseCategoryResponse)

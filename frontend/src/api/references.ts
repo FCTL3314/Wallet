@@ -103,4 +103,8 @@ export const storageAccountsApi = createCrudApi<
 
 export const incomeSourcesApi = createCrudApi<IncomeSource, { name: string }>('income-sources')
 
-export const expenseCategoriesApi = createCrudApi<ExpenseCategory, Omit<ExpenseCategory, 'id'>>('expense-categories')
+export const expenseCategoriesApi = {
+  ...createCrudApi<ExpenseCategory, Omit<ExpenseCategory, 'id'>>('expense-categories'),
+  assignTag: (categoryIds: number[], tag: string) =>
+    api.post<void>('/expense-categories/assign-tag', { category_ids: categoryIds, tag }),
+}

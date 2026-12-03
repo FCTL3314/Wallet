@@ -1,9 +1,14 @@
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, PositiveInt, StringConstraints, field_validator
 
 BudgetAmount = Annotated[Decimal, Field(ge=0, decimal_places=8, max_digits=28)]
+
+
+class AssignExpenseTag(BaseModel):
+    category_ids: set[PositiveInt] = Field(min_length=1)
+    tag: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class ExpenseCategoryCreate(BaseModel):

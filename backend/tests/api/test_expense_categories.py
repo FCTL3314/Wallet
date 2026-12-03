@@ -61,6 +61,65 @@ async def test_delete_nonexistent(auth_client):
     assert resp.status_code == 404
 
 
+async def test_tag_selection_preserves_amounts_and_can_be_retried(auth_client):
+    first = await auth_client.post(
+        "/api/expense-categories/", json={"name": "Rent", "budgeted_amount": 12}
+    )
+    second = await auth_client.post("/api/expense-categories/", json={"name": "Water"})
+    category_ids = [first.json()["id"], second.json()["id"]]
+    for tag in [" Home ", "home"]:
+        response = await auth_client.post(
+            "/api/expense-categories/assign-tag",
+            json={"category_ids": category_ids, "tag": tag},
+        )
+        assert response.status_code == 204
+    plan = (await auth_client.get("/api/analytics/expense-template")).json()
+    assert plan["by_tag"][0]["category_ids"] == category_ids
+    assert plan["by_tag"][0]["count"] == 2
+    assert plan["by_tag"][0]["tag"] == "Home"
+    assert plan["items"][0]["budgeted_amount"] == 12
+
+
+async def test_bulk_tag_rejects_stale_or_foreign_selection_atomically(
+    auth_client, other_auth_client
+):
+    first = await auth_client.post("/api/expense-categories/", json={"name": "Rent"})
+    stale = await auth_client.post(
+        "/api/expense-categories/", json={"name": "Water", "tags": ["Other"]}
+    )
+    foreign = await other_auth_client.post(
+        "/api/expense-categories/", json={"name": "Phone"}
+    )
+    for invalid, status_code in [(stale, 409), (foreign, 404)]:
+        response = await auth_client.post(
+            "/api/expense-categories/assign-tag",
+            json={
+                "category_ids": [first.json()["id"], invalid.json()["id"]],
+                "tag": "Home",
+            },
+        )
+        assert response.status_code == status_code
+    owned = (await auth_client.get("/api/expense-categories/")).json()
+    assert {item["name"]: item["tags"] for item in owned} == {
+        "Rent": [],
+        "Water": ["Other"],
+    }
+    assert (await other_auth_client.get("/api/expense-categories/")).json()[0][
+        "tags"
+    ] == []
+
+
+async def test_assign_tag_requires_categories_and_nonblank_tag(auth_client):
+    for payload in [
+        {"category_ids": [], "tag": "Home"},
+        {"category_ids": [1], "tag": "  "},
+    ]:
+        response = await auth_client.post(
+            "/api/expense-categories/assign-tag", json=payload
+        )
+        assert response.status_code == 422
+
+
 async def test_budget_currency_stays_with_category(
     auth_client, db_session, test_user, ref_data
 ):

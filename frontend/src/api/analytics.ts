@@ -135,6 +135,7 @@ export interface PlanTotals {
 export interface TagPlan extends PlanTotals {
   tag: string | null
   count: number
+  category_ids: number[]
 }
 
 export interface ExpenseTemplate extends PlanTotals {

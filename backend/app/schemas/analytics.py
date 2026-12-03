@@ -226,6 +226,7 @@ class PlanTotalsResponse(BaseModel):
 class TagPlanResponse(PlanTotalsResponse):
     tag: str | None
     count: int
+    category_ids: list[int]
 
 
 class ExpenseTemplateResponse(PlanTotalsResponse):

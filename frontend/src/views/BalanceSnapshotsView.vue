@@ -3,7 +3,7 @@ import { ref, computed, useTemplateRef, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ReconciliationForm from '../components/ReconciliationForm.vue'
 import ReconciliationReport from '../components/ReconciliationReport.vue'
-import type { Reconciliation } from '../types/reconciliation'
+import type { Reconciliation, ReconciliationDraft, ReconciliationReview } from '../types/reconciliation'
 import { balanceSnapshotsApi, type BalanceSnapshot, type BalanceSnapshotCreate } from '../api/balanceSnapshots'
 import { getErrorMessage } from '../api/errors'
 import {
@@ -264,10 +264,11 @@ const totalEntries = computed(() =>
     .sort((a, b) => a.code.localeCompare(b.code)),
 )
 
-const reconciliationDraft = ref<{ date: string; accountId?: number } | null>(null)
+const reconciliationDraft = ref<ReconciliationDraft | null>(null)
 const reportVisible = ref(false)
 const savedReview = ref<Reconciliation | null>(null)
-const requestedReview = ref<{ date?: string; from?: string; currency?: string }>({})
+const requestedReview = ref<ReconciliationReview>({})
+const completeOnLoad = ref(false)
 const {
   data: review, loading: reviewLoading, error: reviewError, execute: loadReview,
 } = useAsync(async () => {
@@ -275,23 +276,51 @@ const {
   return (await balanceSnapshotsApi.reconciliation(date, from, currency)).data
 })
 const trackedAccounts = computed(() => refs.storageAccounts.filter(account => account.track_balance))
+const displayedReview = computed(() => savedReview.value ?? review.value)
 
 function openCreate(accountId?: number, atDate = localDateStr()) {
   if (refs.storageAccounts.length) reconciliationDraft.value = { accountId, date: atDate }
 }
 
-function openReport(atDate?: string, from?: string, currency?: string) {
+function openReport(atDate?: string, from?: string, currency?: string, complete = false) {
   savedReview.value = null
   requestedReview.value = { date: atDate, from, currency }
+  completeOnLoad.value = complete
   reportVisible.value = true
   loadReview()
 }
 
-async function onReconciled(result: Reconciliation) {
+function completeReport(date: string, accountId?: number) {
+  const report = displayedReview.value
+  if (!report) return
+  reportVisible.value = false
+  reconciliationDraft.value = {
+    date, accountId,
+    returnTo: { date: report.date, from: report.previous_date ?? undefined, currency: report.reporting_currency ?? undefined },
+  }
+}
+
+watch(review, report => {
+  if (!report || !completeOnLoad.value || !reportVisible.value) return
+  completeOnLoad.value = false
+  if (report.recorded_count < report.tracked_count) completeReport(report.date)
+})
+
+function closeDraft() {
+  const returnTo = reconciliationDraft.value?.returnTo
   reconciliationDraft.value = null
-  requestedReview.value = { date: result.date }
-  savedReview.value = result
-  reportVisible.value = true
+  if (returnTo) openReport(returnTo.date, returnTo.from, returnTo.currency)
+}
+
+async function onReconciled(result: Reconciliation) {
+  const returnTo = reconciliationDraft.value?.returnTo
+  reconciliationDraft.value = null
+  if (returnTo) {
+    openReport(returnTo.date, returnTo.from, returnTo.currency)
+  } else {
+    savedReview.value = result
+    reportVisible.value = true
+  }
   notifications.add({ type: 'success', title: 'Balances saved', message: fmtDate(result.date) })
   if (addBtnRef.value) {
     const rect = addBtnRef.value.getBoundingClientRect()
@@ -307,11 +336,13 @@ watch(() => route.query.review, param => {
   const query = { ...route.query }
   const from = typeof query.from === 'string' ? query.from : undefined
   const currency = typeof query.convert_to === 'string' ? query.convert_to : undefined
+  const complete = query.complete === '1'
   delete query.review
   delete query.from
   delete query.convert_to
+  delete query.complete
   router.replace({ path: route.path, query })
-  openReport(param === 'latest' ? undefined : param, from, currency)
+  openReport(param === 'latest' ? undefined : param, from, currency, complete)
 }, { immediate: true })
 
 async function save() {
@@ -574,12 +605,12 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
   </div>
 
   <ReconciliationForm v-if="reconciliationDraft" :initial-date="reconciliationDraft.date"
-    :preferred-account="reconciliationDraft.accountId" @close="reconciliationDraft = null" @saved="onReconciled" />
+    :preferred-account="reconciliationDraft.accountId" :complete-missing="!!reconciliationDraft.returnTo"
+    @close="closeDraft" @saved="onReconciled" />
   <BaseModal :show="reportVisible" title="Reconciliation summary" :show-submit="false" cancel-label="Close" @close="reportVisible = false">
-    <ReconciliationReport v-if="savedReview" :report="savedReview" />
+    <ReconciliationReport v-if="displayedReview" :report="displayedReview" @complete="completeReport" />
     <p v-else-if="reviewLoading" role="status">Loading reconciliation…</p>
     <div v-else-if="reviewError" role="alert">{{ reviewError }} <BaseButton size="sm" @click="loadReview">Retry</BaseButton></div>
-    <ReconciliationReport v-else-if="review" :report="review" />
     <p v-else>Record a balance to start your reconciliation history.</p>
   </BaseModal>
   <BaseModal :show="showNewLocationDialog" title="New storage location" submit-label="Add location" :dirty="!!newLocationName.trim()" :submit-disabled="!newLocationName.trim()" :submitting="setupSaving" :submit-error="setupError" @close="showNewLocationDialog = false" @submit="createLocation">

@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { missingMeasurementDates } from '../features/balances/model/reconciliation'
 import type { Reconciliation } from '../types/reconciliation'
 import { fmtDate, fmtMoney, fmtSignedMoney } from '../utils/format'
+import BaseButton from './BaseButton.vue'
 
 const props = defineProps<{ report: Reconciliation }>()
+const emit = defineEmits<{ complete: [date: string, accountId: number] }>()
 const income = computed(() => Object.entries(props.report.income_by_currency))
+const rows = computed(() => props.report.accounts.map(account => ({
+  account,
+  missingDates: missingMeasurementDates(props.report, account),
+})))
 </script>
 
 <template>
@@ -25,7 +32,7 @@ const income = computed(() => Object.entries(props.report.income_by_currency))
       <span>{{ report.recorded_count }} of {{ report.tracked_count }} currently tracked accounts recorded on {{ fmtDate(report.date) }}.</span>
     </div>
     <ul class="reconciliation-accounts">
-      <li v-for="account in report.accounts" :key="account.account_id">
+      <li v-for="{ account, missingDates } in rows" :key="account.account_id">
         <div>
           <strong>{{ account.label }}</strong> <small v-if="!account.track_balance" class="muted">Income only</small>
           <div v-if="account.previous_date && account.previous_amount !== null && (account.amount !== null || account.last_recorded_date !== account.previous_date)" class="muted">
@@ -41,6 +48,13 @@ const income = computed(() => Object.entries(props.report.income_by_currency))
           <div v-if="account.delta !== null" class="num">{{ fmtSignedMoney(account.delta, account.currency) }} change</div>
           <div v-else-if="account.amount !== null" class="muted">
             {{ account.previous_date ? 'No measurement on the opening date' : 'First measurement' }}
+          </div>
+          <div v-if="missingDates.length" class="missing-measurements">
+            <BaseButton v-for="date in missingDates" :key="date" size="sm"
+              :aria-label="`Record balance for ${account.label} on ${fmtDate(date)}`"
+              @click="emit('complete', date, account.account_id)">
+              Record for {{ fmtDate(date) }}
+            </BaseButton>
           </div>
         </div>
       </li>
@@ -60,4 +74,5 @@ const income = computed(() => Object.entries(props.report.income_by_currency))
 .reconciliation-report p { margin: 0; }
 .reconciliation-accounts { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .reconciliation-accounts li { display: flex; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
+.missing-measurements { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 </style>

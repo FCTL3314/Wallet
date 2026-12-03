@@ -79,7 +79,12 @@ def plan_by_tag(
             groups.setdefault(key, []).append(category)
             names.setdefault(key, label)
     return [
-        {"tag": names[key], "count": len(group), **plan_totals(group, rates, currency)}
+        {
+            "tag": names[key],
+            "count": len(group),
+            "category_ids": [category.id for category in group],
+            **plan_totals(group, rates, currency),
+        }
         for key, group in sorted(
             groups.items(), key=lambda entry: (entry[0] is None, entry[0])
         )

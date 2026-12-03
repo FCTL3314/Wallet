@@ -27,6 +27,9 @@ def test_overlapping_tags_share_items_but_total_counts_each_once():
     }
     assert groups["home"]["total"] == 18
     assert groups["home"]["count"] == 1
+    assert groups["home"]["category_ids"] == [1]
+    assert groups["work"]["category_ids"] == [1, 2]
+    assert groups[None]["category_ids"] == [3]
     assert groups["work"]["total"] == 38
     assert groups[None]["total"] == 5
 

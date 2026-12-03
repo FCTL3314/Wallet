@@ -30,3 +30,15 @@ export interface ReconciliationInput {
   amount: string
   expected_amount: string | null
 }
+
+export interface ReconciliationReview {
+  date?: string
+  from?: string
+  currency?: string
+}
+
+export interface ReconciliationDraft {
+  date: string
+  accountId?: number
+  returnTo?: ReconciliationReview
+}

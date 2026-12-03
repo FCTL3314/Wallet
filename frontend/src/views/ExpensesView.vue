@@ -5,7 +5,7 @@ import { analyticsApi, type ExpenseTemplateItem } from '../api/analytics'
 import { expenseCategoriesApi } from '../api/references'
 import { useConversionTarget, usePreferredCurrency } from '../composables/useConversionTarget'
 import { useReferencesStore } from '../stores/references'
-import { formattedPlan, nativePlanAmounts } from '../features/budget/model/plan'
+import { categoryChanges, formattedPlan, nativePlanAmounts } from '../features/budget/model/plan'
 import { fmtMoney } from '../utils/format'
 import { useAsync } from '../composables/useAsync'
 import { useTable, createColumnHelper } from '../composables/useTable'
@@ -54,6 +54,14 @@ function addTag(suggestion = tagInput.value) {
 
 function removeTag(tag: string) {
   form.value.tags = form.value.tags.filter(t => t !== tag)
+}
+
+async function assignTag(categoryIds: number[], tag: string) {
+  try {
+    await expenseCategoriesApi.assignTag(categoryIds, tag)
+  } finally {
+    await load()
+  }
 }
 
 function onTagKeydown(e: KeyboardEvent) {
@@ -118,7 +126,8 @@ const {
     return result
   },
   onUpdate: async (id, data) => {
-    const { data: result } = await expenseCategoriesApi.update(id, data)
+    const changes = editing.value ? categoryChanges(editing.value, data) : data
+    const { data: result } = await expenseCategoriesApi.update(id, changes)
     return result
   },
   onDelete: async (id) => {
@@ -186,7 +195,13 @@ watch([reportCurrency, refsLoaded], () => {
     <p v-if="template.stale_rates.length" class="budget-hint">Totals use an older exchange rate for {{ template.stale_rates.join(', ') }}.</p>
   </BaseCard>
   <BudgetComparison v-if="template?.items.length && template.currency" :currency="template.currency" :plan-version="expenseItems" />
-  <BudgetTagTotals v-if="template?.items.length" :groups="template.by_tag" :currency="template.currency" :categories="template.items.length" />
+  <BudgetTagTotals
+    v-if="template?.items.length"
+    :groups="template.by_tag"
+    :currency="template.currency"
+    :categories="template.items"
+    :assign-tag="assignTag"
+  />
 
   <BaseCard v-if="error" role="alert">
     <div class="row-between"><span>{{ error }}</span><button class="btn btn--sm" @click="load">Retry</button></div>
