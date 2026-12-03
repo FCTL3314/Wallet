@@ -1,4 +1,5 @@
 import api from './client'
+import type { Reconciliation, ReconciliationInput } from '../types/reconciliation'
 
 export interface BalanceSnapshot {
   id: number
@@ -10,10 +11,16 @@ export interface BalanceSnapshot {
 export interface BalanceSnapshotCreate {
   storage_account_id: number
   date: string
-  amount: number
+  amount: number | string
 }
 
 export const balanceSnapshotsApi = {
+  reconciliation: (date?: string, previousDate?: string, convertTo?: string) =>
+    api.get<Reconciliation | null>('/balance-snapshots/reconciliation', {
+      params: { date, previous_date: previousDate, convert_to: convertTo },
+    }),
+  reconcile: (date: string, accounts: ReconciliationInput[]) =>
+    api.put<Reconciliation>('/balance-snapshots/reconciliation', { date, accounts }),
   list: (params?: {
     storage_account_id?: number
     date_from?: string

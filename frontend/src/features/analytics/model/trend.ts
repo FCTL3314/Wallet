@@ -17,7 +17,7 @@ export interface TrendOption {
 export const TREND_OPTIONS: TrendOption[] = [
   { key: 'balance', label: 'Balance', borderColor: '#4aaa80', backgroundColor: 'rgba(74,170,128,0.10)', forecastColor: '#86c9ac', forecastBand: 'rgba(74,170,128,0.13)' },
   { key: 'income', label: 'Income', borderColor: '#4aaa80', backgroundColor: 'rgba(74,170,128,0.10)', forecastColor: '#86c9ac', forecastBand: 'rgba(74,170,128,0.13)' },
-  { key: 'expense', label: 'Expenses', borderColor: '#d46878', backgroundColor: 'rgba(212,104,120,0.10)', forecastColor: '#e3919d', forecastBand: 'rgba(212,104,120,0.13)' },
+  { key: 'expense', label: 'Estimated spending', borderColor: '#d46878', backgroundColor: 'rgba(212,104,120,0.10)', forecastColor: '#e3919d', forecastBand: 'rgba(212,104,120,0.13)' },
   { key: 'profit', label: 'Profit', borderColor: '#5e8b6e', backgroundColor: 'rgba(94,139,110,0.10)', forecastColor: '#9ab6a4', forecastBand: 'rgba(94,139,110,0.13)' },
 ]
 

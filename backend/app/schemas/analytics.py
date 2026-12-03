@@ -185,6 +185,7 @@ class SnapshotTimelineRowResponse(BaseModel):
     label: str
     currency: str
     amount: Money
+    amount_text: str
     delta: Money
     is_opening_capital: bool
     snapshot_id: int | None
@@ -211,13 +212,29 @@ class ExpenseTemplateItemResponse(BaseModel):
     id: int
     name: str
     budgeted_amount: Money
+    currency_code: str | None
     tags: list[str]
 
 
-class ExpenseTemplateResponse(BaseModel):
+class PlanTotalsResponse(BaseModel):
+    total: Money | None
+    totals: PerCurrency
+    unassigned_amount: Money
+    missing_rates: list[str]
+
+
+class TagPlanResponse(PlanTotalsResponse):
+    tag: str | None
+    count: int
+
+
+class ExpenseTemplateResponse(PlanTotalsResponse):
     items: list[ExpenseTemplateItemResponse]
-    total: Money
-    without_tax: Money
+    without_tax: Money | None
+    currency: str | None
+    as_of: date
+    by_tag: list[TagPlanResponse]
+    stale_rates: list[str]
 
 
 class BalanceBreakdownItem(BaseModel):

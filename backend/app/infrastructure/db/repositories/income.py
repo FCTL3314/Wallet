@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import DateTime, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.income import OTHER_SOURCE, IncomeMatrix, IncomeTransaction
@@ -17,7 +17,7 @@ from wallet_sdk.enums import TransactionType
 
 
 def _period_expression(group_by: GroupBy):
-    return func.date_trunc(group_by.value, Transaction.date)
+    return func.date_trunc(group_by.value, cast(Transaction.date, DateTime()))
 
 
 class SqlIncomeRepository:

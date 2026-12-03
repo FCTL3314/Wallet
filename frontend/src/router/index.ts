@@ -78,13 +78,13 @@ const routes = [
     path: '/balance-snapshots',
     name: 'BalanceSnapshots',
     component: () => import('../views/BalanceSnapshotsView.vue'),
-    meta: { title: 'Balances', description: 'A snapshot records an account’s balance on a specific date.' },
+    meta: { title: 'Balances', description: 'Reconcile your accounts and review what changed between checks.' },
   },
   {
     path: '/expenses',
     name: 'Expenses',
     component: () => import('../views/ExpensesView.vue'),
-    meta: { title: 'Monthly budget', description: 'Set the amount you plan to spend in each category every month.' },
+    meta: { title: 'Monthly budget', description: 'Plan recurring expenses in their own currencies and see monthly totals by tag.' },
   },
   {
     path: '/references',

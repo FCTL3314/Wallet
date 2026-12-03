@@ -1,4 +1,4 @@
-from sqlalchemy import String, ForeignKey, UniqueConstraint
+from sqlalchemy import String, ForeignKey, UniqueConstraint, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wallet_sdk.db.base import Base
@@ -40,6 +40,7 @@ class StorageAccount(Base):
     currency_id: Mapped[int] = mapped_column(
         ForeignKey("currencies.id", ondelete="CASCADE")
     )
+    track_balance: Mapped[bool] = mapped_column(default=True, server_default=true())
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
 
     user = relationship("User", back_populates="storage_accounts")

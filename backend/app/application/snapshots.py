@@ -1,7 +1,16 @@
+from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import Any, Protocol
 
 from app.domain.errors import NotFound
+
+
+@dataclass(frozen=True)
+class ReconciliationBalance:
+    account_id: int
+    amount: Decimal
+    expected_amount: Decimal | None
 
 
 class BalanceSnapshotStore[SnapshotT](Protocol):
@@ -21,11 +30,19 @@ class BalanceSnapshotStore[SnapshotT](Protocol):
         self, user_id: int, snapshot_id: int, changes: dict[str, Any]
     ) -> SnapshotT: ...
     async def delete(self, user_id: int, snapshot_id: int) -> None: ...
+    async def reconcile(
+        self, user_id: int, at_date: date, balances: list[ReconciliationBalance]
+    ) -> None: ...
 
 
 class BalanceSnapshotService[SnapshotT]:
     def __init__(self, store: BalanceSnapshotStore[SnapshotT]) -> None:
         self._store = store
+
+    async def reconcile(
+        self, user_id: int, at_date: date, balances: list[ReconciliationBalance]
+    ) -> None:
+        await self._store.reconcile(user_id, at_date, balances)
 
     async def list_for_user(
         self,

@@ -3,6 +3,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.models import BalanceSnapshot, Transaction
+from sqlalchemy import text
 from wallet_sdk.enums import TransactionType
 
 
@@ -55,6 +56,7 @@ async def test_summary_empty_period(auth_client, test_user, ref_data):
 
 
 async def test_summary_with_transactions(auth_client, test_user, ref_data, db_session):
+    await db_session.execute(text("SET LOCAL TIME ZONE 'Europe/Minsk'"))
     account = ref_data["account"]
     currency = ref_data["currency"]
     income_source = ref_data["income_source"]
@@ -317,6 +319,7 @@ async def test_expense_template(auth_client, test_user, ref_data, db_session):
     tax_cat = ExpenseCategory(
         name="Tax",
         budgeted_amount=Decimal("200.00"),
+        currency_code=ref_data["currency"].code,
         tags=["tax"],
         user_id=test_user.id,
     )

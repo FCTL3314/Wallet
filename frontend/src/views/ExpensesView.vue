@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { analyticsApi, type ExpenseTemplateItem } from '../api/analytics'
 import { expenseCategoriesApi } from '../api/references'
-import { usePreferredCurrency } from '../composables/useConversionTarget'
+import { useConversionTarget, usePreferredCurrency } from '../composables/useConversionTarget'
+import { useReferencesStore } from '../stores/references'
+import { formattedPlan, nativePlanAmounts } from '../features/budget/model/plan'
 import { fmtMoney } from '../utils/format'
 import { useAsync } from '../composables/useAsync'
 import { useTable, createColumnHelper } from '../composables/useTable'
@@ -10,32 +13,41 @@ import { useCrudModal } from '../composables/useCrudModal'
 import BaseCard from '../components/BaseCard.vue'
 import BaseModal from '../components/BaseModal.vue'
 import BaseDataTable from '../components/BaseDataTable.vue'
-import BaseStatCard from '../components/BaseStatCard.vue'
 import BaseButton from '../components/BaseButton.vue'
 import EditDeleteActions from '../components/EditDeleteActions.vue'
+import BudgetTagTotals from '../components/BudgetTagTotals.vue'
+import BudgetComparison from '../components/BudgetComparison.vue'
 
 interface ExpenseCategoryForm {
   name: string
   budgeted_amount: number
+  currency_code: string | null
   tags: string[]
 }
 
-const MONTHS_PER_YEAR = 12
-
-const {data: template, loading, error, execute: load} = useAsync(async () => (await analyticsApi.expenseTemplate()).data)
-const tagInput = ref('')
-
-const budgetCurrency = usePreferredCurrency()
-const annualTotal = computed(() => (template.value?.total ?? 0) * MONTHS_PER_YEAR)
-
-const amountFieldLabel = computed(() =>
-  budgetCurrency.value ? `Monthly budget (${budgetCurrency.value})` : 'Monthly budget',
+const refs = useReferencesStore()
+const {currencies, loaded: refsLoaded, error: refsError} = storeToRefs(refs)
+const preferredCurrency = usePreferredCurrency()
+const {convertTo: reportCurrency} = useConversionTarget()
+const {data: template, loading, error, execute: load} = useAsync(async () =>
+  (await analyticsApi.expenseTemplate({convert_to: reportCurrency.value || undefined})).data,
+  { keepPreviousData: true },
 )
+const tagInput = ref('')
+const monthlyPlan = computed(() => template.value && formattedPlan(template.value, template.value.currency))
+const annualPlan = computed(() => template.value && formattedPlan(template.value, template.value.currency, 12))
+const nativeTotals = computed(() => {
+  const plan = template.value
+  if (!plan || plan.total === null || !Object.keys(plan.totals).some(code => code !== plan.currency)) return ''
+  return nativePlanAmounts(plan).join(' + ')
+})
+const existingTags = computed(() => template.value?.by_tag.flatMap(group => group.tag ? [group.tag] : []) ?? [])
 
-function addTag() {
-  const tag = tagInput.value.trim()
-  if (tag && !form.value.tags.includes(tag)) {
-    form.value.tags.push(tag)
+function addTag(suggestion = tagInput.value) {
+  const tag = suggestion.trim()
+  const key = tag.toLowerCase()
+  if (tag && !form.value.tags.some(item => item.toLowerCase() === key)) {
+    form.value.tags.push(existingTags.value.find(item => item.toLowerCase() === key) ?? tag)
   }
   tagInput.value = ''
 }
@@ -99,15 +111,15 @@ const {
   save: saveCategory,
   remove,
 } = useCrudModal<ExpenseTemplateItem, ExpenseCategoryForm>({
-  defaultForm: () => ({ name: '', budgeted_amount: 0, tags: [] }),
-  toForm: (cat) => ({ name: cat.name, budgeted_amount: cat.budgeted_amount, tags: [...cat.tags] }),
+  defaultForm: () => ({ name: '', budgeted_amount: 0, currency_code: preferredCurrency.value || null, tags: [] }),
+  toForm: (cat) => ({ name: cat.name, budgeted_amount: cat.budgeted_amount, currency_code: cat.currency_code, tags: [...cat.tags] }),
   onCreate: async (data) => {
     const { data: result } = await expenseCategoriesApi.create(data)
-    return result as ExpenseTemplateItem
+    return result
   },
   onUpdate: async (id, data) => {
     const { data: result } = await expenseCategoriesApi.update(id, data)
-    return result as ExpenseTemplateItem
+    return result
   },
   onDelete: async (id) => {
     await expenseCategoriesApi.delete(id)
@@ -116,9 +128,15 @@ const {
   afterDelete: load,
 })
 
+const suggestedTags = computed(() => {
+  const selected = new Set(form.value.tags.map(tag => tag.toLowerCase()))
+  const search = tagInput.value.trim().toLowerCase()
+  return existingTags.value.filter(tag => !selected.has(tag.toLowerCase()) && tag.toLowerCase().includes(search)).slice(0, 6)
+})
+
 async function save() {
   form.value.name = form.value.name.trim()
-  if (!form.value.name) return
+  if (!form.value.name || !form.value.currency_code) return
   addTag()
   await saveCategory()
 }
@@ -133,35 +151,50 @@ function openEdit(cat: ExpenseTemplateItem) {
   crudOpenEdit(cat)
 }
 
-onMounted(load)
+watch([reportCurrency, refsLoaded], () => {
+  if (refsLoaded.value) load()
+}, { immediate: true })
 </script>
 
 <template>
   <div class="sections">
-  <div v-if="template?.items.length" class="kpis">
-    <BaseStatCard label="Monthly budget">
-      <div class="stat-value">
-        <span v-if="budgetCurrency" class="stat-currency">{{ budgetCurrency }}</span
-        >{{ fmtMoney(template.total) }}
+  <BaseCard v-if="refsError" role="alert">
+    <div class="row-between"><span>{{ refsError }}</span><button class="btn btn--sm" @click="refs.fetchAll">Retry</button></div>
+  </BaseCard>
+  <BaseCard v-if="template?.items.length" title="Monthly budget" class="budget-overview">
+    <template #actions>
+      <div data-onboarding="add-expense-btn">
+        <BaseButton v-if="currencies.length" variant="primary" size="sm" @click="openCreate">Add category</BaseButton>
+        <RouterLink v-else class="btn btn--sm" to="/references?tab=currencies">Set up a currency</RouterLink>
       </div>
-      <div class="stat-foot"><span class="muted">{{ template.items.length }} {{ template.items.length === 1 ? 'category' : 'categories' }}</span></div>
-    </BaseStatCard>
-    <BaseStatCard label="Annual budget">
-      <div class="stat-value">
-        <span v-if="budgetCurrency" class="stat-currency">{{ budgetCurrency }}</span
-        >{{ fmtMoney(annualTotal) }}
+    </template>
+    <div class="budget-figures">
+      <div>
+        <div class="stat-value plan-amount">{{ monthlyPlan }}</div>
+        <div v-if="nativeTotals" class="stat-foot muted">{{ nativeTotals }}</div>
+        <div class="stat-foot muted">{{ annualPlan }} per year · {{ template.items.length }} {{ template.items.length === 1 ? 'category' : 'categories' }}</div>
       </div>
-      <div class="stat-foot"><span class="muted">Monthly budget × {{ MONTHS_PER_YEAR }}</span></div>
-    </BaseStatCard>
-  </div>
+      <label v-if="currencies.length > 1" class="report-currency">
+        Show totals in
+        <select v-model="reportCurrency" class="form-input-sm">
+          <option v-for="currency in currencies" :key="currency.id" :value="currency.code">{{ currency.code }}</option>
+        </select>
+      </label>
+    </div>
+    <p v-if="template.missing_rates.length" class="budget-hint">Missing rates for {{ template.missing_rates.join(', ') }}. Amounts are shown in their original currencies.</p>
+    <p v-if="template.unassigned_amount" class="budget-hint">Assign a currency to the unlabelled categories to include them in converted totals.</p>
+    <p v-if="template.stale_rates.length" class="budget-hint">Totals use an older exchange rate for {{ template.stale_rates.join(', ') }}.</p>
+  </BaseCard>
+  <BudgetComparison v-if="template?.items.length && template.currency" :currency="template.currency" :plan-version="expenseItems" />
+  <BudgetTagTotals v-if="template?.items.length" :groups="template.by_tag" :currency="template.currency" :categories="template.items.length" />
 
   <BaseCard v-if="error" role="alert">
     <div class="row-between"><span>{{ error }}</span><button class="btn btn--sm" @click="load">Retry</button></div>
   </BaseCard>
   <BaseCard v-else-if="template && !template.items.length" title="Plan your monthly expenses">
     <p class="budget-hint">Add a category such as rent or groceries and the amount you expect to spend each month.</p>
-    <BaseButton data-onboarding="add-expense-btn" variant="primary" @click="openCreate">Add budget category</BaseButton>
-    <RouterLink v-if="!budgetCurrency" class="btn btn--sm budget-currency-link" to="/references?tab=currencies">Set up a currency</RouterLink>
+    <BaseButton v-if="currencies.length" data-onboarding="add-expense-btn" variant="primary" @click="openCreate">Add budget category</BaseButton>
+    <RouterLink v-else class="btn btn--sm budget-currency-link" to="/references?tab=currencies">Set up a currency</RouterLink>
   </BaseCard>
   <BaseDataTable
     v-else
@@ -173,12 +206,6 @@ onMounted(load)
     searchable
     mobile-cards
   >
-    <template #actions>
-      <div data-onboarding="add-expense-btn" class="actions-slot">
-        <BaseButton variant="primary" size="sm" @click="openCreate">Add category</BaseButton>
-      </div>
-    </template>
-
     <template #card="{ rows }">
       <li
         v-for="(row, index) in rows"
@@ -191,7 +218,7 @@ onMounted(load)
           <div class="row-card-top">
             <span class="row-card-title">{{ row.original.name }}</span>
             <span class="row-card-amount row-card-amount--expense num">
-              {{ fmtMoney(row.original.budgeted_amount, budgetCurrency) }}
+              {{ fmtMoney(row.original.budgeted_amount, row.original.currency_code || 'Currency unset') }}
             </span>
           </div>
           <span v-if="row.original.tags.length" class="tag-chips">
@@ -213,7 +240,7 @@ onMounted(load)
         :class="{ removing: row.original.id === removingId, 'row-new': row.original.id === newId }"
       >
         <td class="col-name">{{ row.original.name }}</td>
-        <td class="col-num">{{ fmtMoney(row.original.budgeted_amount, budgetCurrency) }}</td>
+        <td class="col-num">{{ fmtMoney(row.original.budgeted_amount, row.original.currency_code || 'Currency unset') }}</td>
         <td class="col-tags">
           <span class="tag-chips">
             <span v-for="tag in row.original.tags" :key="tag" class="tag-chip">{{ tag }}</span>
@@ -232,7 +259,7 @@ onMounted(load)
     :submitting="saving"
     :submit-error="saveError"
     :dirty="dirty || !!tagInput.trim()"
-    :submit-disabled="!form.name.trim()"
+    :submit-disabled="!form.name.trim() || !form.currency_code"
     :title="editing ? 'Edit budget category' : 'New budget category'"
     :submit-label="editing ? 'Save changes' : 'Add category'"
     @close="showModal = false"
@@ -243,9 +270,16 @@ onMounted(load)
       <input id="expense-name" v-model="form.name" placeholder="e.g. Groceries" required />
     </div>
     <div class="form-group">
-      <label for="expense-amount">{{ amountFieldLabel }}</label>
-      <input id="expense-amount" v-model.number="form.budgeted_amount" type="number" step="0.01" min="0" required />
-      <p v-if="!budgetCurrency" class="budget-field-hint">Add a currency in Accounts &amp; currencies to label your budget amounts.</p>
+      <label for="expense-amount">Monthly budget</label>
+      <input id="expense-amount" v-model.number="form.budgeted_amount" type="number" step="0.00000001" min="0" required />
+    </div>
+    <div class="form-group">
+      <label for="expense-currency">Currency</label>
+      <select id="expense-currency" v-model="form.currency_code" required>
+        <option :value="null" disabled>Choose a currency</option>
+        <option v-for="currency in currencies" :key="currency.id" :value="currency.code">{{ currency.code }}</option>
+      </select>
+      <RouterLink v-if="!currencies.length" class="budget-currency-link" to="/references?tab=currencies">Set up a currency</RouterLink>
     </div>
     <div class="form-group">
       <label for="expense-tags">Tags (optional)</label>
@@ -257,16 +291,26 @@ onMounted(load)
           id="expense-tags"
           v-model="tagInput"
           class="tag-text-input"
-          @keydown.enter.prevent="addTag"
+          @keydown.enter.prevent="addTag()"
           @keydown="onTagKeydown"
           placeholder="Type a tag and press Enter"
         />
+      </div>
+      <div v-if="suggestedTags.length" class="tag-suggestions" role="group" aria-label="Existing tags">
+        <button v-for="tag in suggestedTags" :key="tag" type="button" class="btn btn--sm" @click="addTag(tag)">{{ tag }}</button>
       </div>
     </div>
   </BaseModal>
 </template>
 
 <style scoped>
+.budget-figures { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.budget-figures > div { min-width: 0; }
+.budget-overview .budget-hint { margin: 12px 0 0; }
+.report-currency { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13px; }
+.report-currency select { width: auto; }
+.plan-amount { overflow-wrap: anywhere; }
+.tag-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .budget-hint, .budget-field-hint {
   line-height: 1.5;
   font-size: 13px;
@@ -275,10 +319,6 @@ onMounted(load)
 .budget-hint { margin-bottom: 16px; }
 .budget-field-hint { margin-top: 6px; }
 .budget-currency-link { margin: 4px; }
-.actions-slot {
-  display: inline-flex;
-}
-
 .col-actions {
   white-space: nowrap;
   text-align: right;

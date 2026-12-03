@@ -6,7 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.db_helpers import get_or_404
 from app.domain.currencies import CatalogEntry
-from app.models import Currency
+from app.domain.errors import Conflict
+from app.models import Currency, ExpenseCategory
 from wallet_sdk.db.models import CurrencyCatalog
 from wallet_sdk.db.models import ExchangeRate
 
@@ -17,13 +18,15 @@ class SqlCurrencyRepository:
 
     async def list_for_user(self, user_id: int) -> list[Currency]:
         result = await self._db.execute(
-            select(Currency).where(Currency.user_id == user_id)
+            select(Currency).where(Currency.user_id == user_id).order_by(Currency.id)
         )
         return list(result.scalars().all())
 
     async def codes(self, user_id: int) -> list[str]:
         result = await self._db.execute(
-            select(Currency.code).where(Currency.user_id == user_id)
+            select(Currency.code)
+            .where(Currency.user_id == user_id)
+            .order_by(Currency.id)
         )
         return list(result.scalars())
 
@@ -54,7 +57,20 @@ class SqlCurrencyRepository:
         return currency
 
     async def delete(self, user_id: int, currency_id: int) -> None:
-        await self._db.delete(await self.get(user_id, currency_id))
+        currency = await self.get(user_id, currency_id)
+        used_in_budget = await self._db.scalar(
+            select(ExpenseCategory.id)
+            .where(
+                ExpenseCategory.user_id == user_id,
+                ExpenseCategory.currency_code == currency.code,
+            )
+            .limit(1)
+        )
+        if used_in_budget is not None:
+            raise Conflict(
+                "Change the currency of the budget categories using it before deleting this currency"
+            )
+        await self._db.delete(currency)
 
     async def search_catalog(
         self, search: str | None, limit: int

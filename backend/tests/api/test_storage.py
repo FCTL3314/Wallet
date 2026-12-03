@@ -44,6 +44,21 @@ async def test_create_account(auth_client):
     data = resp.json()
     assert data["storage_location_id"] == loc_id
     assert data["currency_id"] == cur_id
+    assert data["track_balance"] is True
+
+
+async def test_income_only_setting_survives_unrelated_account_edit(auth_client):
+    location_id, currency_id = await _create_loc_and_cur(auth_client)
+    created = await auth_client.post(
+        "/api/storage-accounts/",
+        json={"storage_location_id": location_id, "currency_id": currency_id},
+    )
+    path = f"/api/storage-accounts/{created.json()['id']}"
+    changed = await auth_client.put(path, json={"track_balance": False})
+    assert changed.status_code == 200
+    assert changed.json()["track_balance"] is False
+    moved = await auth_client.put(path, json={"storage_location_id": location_id})
+    assert moved.json()["track_balance"] is False
 
 
 async def test_list_accounts_with_nested(auth_client):

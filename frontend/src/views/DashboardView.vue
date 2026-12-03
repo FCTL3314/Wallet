@@ -2,7 +2,6 @@
 import {computed, onMounted, ref, watch} from 'vue'
 import {RouterLink, useRouter} from 'vue-router'
 import {useThemeStore} from '../stores/theme'
-import {useOnboardingStore} from '../stores/onboarding'
 import {useAuthStore} from '../stores/auth'
 import {
   analyticsApi,
@@ -46,6 +45,7 @@ import BaseCard from '../components/BaseCard.vue'
 import BaseBottomSheet from '../components/BaseBottomSheet.vue'
 import BaseDataTable from '../components/BaseDataTable.vue'
 import BaseStatCard from '../components/BaseStatCard.vue'
+import DashboardActions from '../components/DashboardActions.vue'
 import PeriodFilterBar from '../components/PeriodFilterBar.vue'
 import RateBadge from '../components/RateBadge.vue'
 import GrowthBadge from '../components/GrowthBadge.vue'
@@ -53,8 +53,6 @@ import PeriodBreakdown from '../components/PeriodBreakdown.vue'
 import {
   PhCaretRight,
   PhInfo,
-  PhWallet,
-  PhPlus,
   PhWarning,
 } from '@phosphor-icons/vue'
 
@@ -87,7 +85,6 @@ const TREND_HEIGHT_NARROW = '220px'
 
 const refs = useReferencesStore()
 const {currencies, loaded: refsLoaded} = storeToRefs(refs)
-const onboarding = useOnboardingStore()
 const themeStore = useThemeStore()
 const isDark = computed(() => themeStore.mode === 'dark')
 
@@ -233,6 +230,13 @@ const missingRateLinks = computed(() => [...new Set([...missingPeriodRates.value
 const displayCurrencyCode = computed(() => {
   if (isAllMode.value) return convertToCurrency.value
   return refs.currencyById(selectedCurrencyId.value as number)?.code ?? null
+})
+
+const activeFilterLabels = computed(() => {
+  const currency = isConverted.value ? `Totals in ${convertToCurrency.value}` : displayCurrencyCode.value || 'All'
+  return forecastAvailable.value && forecastHorizon.value
+    ? [currency, `Forecast ${horizonLabel(forecastHorizon.value, groupBy.value)}`]
+    : [currency]
 })
 
 const displayedBalances = computed(() => lastEntry.value?.balances ?? {})
@@ -437,28 +441,39 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
 
 <template>
   <div class="sections">
+    <DashboardActions :empty="isEmptyDashboard" :data-onboarding="isEmptyDashboard ? 'dashboard-period-filter' : undefined"/>
     <BaseCard v-if="!isEmptyDashboard" data-onboarding="dashboard-period-filter" class="filter-card">
       <PeriodFilterBar
+          always-compact
           v-model:dateFrom="dateFrom"
           v-model:dateTo="dateTo"
           v-model:groupBy="groupBy"
           v-model:activePreset="activePreset"
           :allRange="allRange"
-          :extra-filters="[isConverted ? `Totals in ${convertToCurrency}` : displayCurrencyCode || 'All']"
+          :extra-filters="activeFilterLabels"
       >
-        <template v-if="hasMultipleCurrencies" #middle>
+        <template v-if="hasMultipleCurrencies || forecastAvailable" #middle>
           <div class="report-currencies">
-            <label class="currency-filter">
+            <label v-if="hasMultipleCurrencies" class="currency-filter">
               <span class="label">Accounts in</span>
               <select v-model="selectedCurrencyId" class="form-input-sm">
                 <option value="all">All currencies</option>
                 <option v-for="cur in currencies" :key="cur.id" :value="cur.id">{{ cur.code }}</option>
               </select>
             </label>
-            <label v-if="isAllMode" class="currency-filter">
+            <label v-if="hasMultipleCurrencies && isAllMode" class="currency-filter">
               <span class="label">Show totals in</span>
               <select v-model="convertToCurrency" class="form-input-sm">
                 <option v-for="cur in currencies" :key="cur.code" :value="cur.code">{{ cur.code }}</option>
+              </select>
+            </label>
+            <label v-if="forecastAvailable" class="currency-filter">
+              <span class="label">Forecast</span>
+              <select v-model.number="forecastHorizon" class="form-input-sm">
+                <option :value="0">Off</option>
+                <option v-for="horizon in horizonsFor(groupBy)" :key="horizon" :value="horizon">
+                  {{ horizonLabel(horizon, groupBy) }}
+                </option>
               </select>
             </label>
           </div>
@@ -491,30 +506,10 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
       </div>
     </BaseCard>
 
-    <BaseCard v-if="isEmptyDashboard" data-onboarding="dashboard-period-filter" class="getting-started">
-      <span class="empty-illust"><PhWallet :size="30" weight="duotone" aria-hidden="true"/></span>
-      <h2 class="gs-title">{{ refs.storageAccounts.length ? 'Record your first balance' : 'Set up your first account' }}</h2>
-      <p class="gs-lead">
-        {{ refs.storageAccounts.length
-            ? 'Enter how much is in your account to see a balance here. You can also start recording income.'
-            : 'Choose where you keep your money and which currency you use. Then you can record a balance or add income.' }}
-      </p>
-      <div class="hero-actions row">
-        <template v-if="refs.storageAccounts.length">
-          <RouterLink to="/balance-snapshots?create=1" class="btn btn--primary">Record a balance</RouterLink>
-          <RouterLink to="/transactions?create=1" class="btn">Add income</RouterLink>
-        </template>
-        <RouterLink v-else to="/references?tab=accounts" class="btn btn--primary">Set up an account</RouterLink>
-        <button type="button" class="btn btn--ghost" @click="onboarding.start()">Setup guide</button>
-      </div>
-    </BaseCard>
-
-    <BaseCard v-else-if="report && !hasPeriodData && allRange" class="getting-started">
+    <BaseCard v-if="report && !hasPeriodData && allRange" class="getting-started">
       <h2 class="gs-title">No activity for these filters</h2>
       <p class="gs-lead">Your recorded activity runs from {{ fmtDate(allRange.from) }} to {{ fmtDate(allRange.to) }}.</p>
       <button v-if="activePreset !== 'All' || !isAllMode" class="btn" type="button" @click="showAllActivity">Show all activity</button>
-      <RouterLink v-else-if="refs.storageAccounts.length" to="/balance-snapshots?create=1" class="btn">Record a balance</RouterLink>
-      <RouterLink v-else to="/references?tab=accounts" class="btn">Set up an account</RouterLink>
     </BaseCard>
 
     <div v-if="hasPeriodData" class="card hero">
@@ -548,8 +543,6 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
           Missing exchange rates for {{ heroMissingRates.join(', ') }}. Converted figures for this period may be incomplete.
         </p>
         <div class="hero-actions row">
-          <RouterLink to="/transactions?create=1" class="btn btn--primary"><PhPlus :size="14" weight="bold" aria-hidden="true"/>Add income</RouterLink>
-          <RouterLink to="/balance-snapshots?create=1" class="btn"><PhPlus :size="14" weight="bold" aria-hidden="true"/>Record a balance</RouterLink>
           <button v-if="lastEntry" type="button" class="btn btn--ghost" aria-haspopup="dialog" @click="detailPeriod = lastEntry.period">
             Balance details <PhCaretRight :size="13" weight="bold" aria-hidden="true"/>
           </button>
@@ -572,7 +565,7 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
           </div>
         </BaseStatCard>
         <hr class="divider"/>
-        <BaseStatCard flat variant="expense" :label="`Average ${averageInterval} spending`" :hint="HINT_AVG_EXPENSE">
+        <BaseStatCard flat variant="expense" :label="`Estimated ${averageInterval} spending · average`" :hint="HINT_AVG_EXPENSE">
           <div class="stat-value">
             <template v-if="avgExpense !== null">
               <span class="stat-currency">{{ heroCcy }}</span>{{ fmtAmount(avgExpense) }}
@@ -620,23 +613,6 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
                 :class="{ on: selectedTrend === t.key }"
                 @click="selectedTrend = t.key"
             >{{ t.label }}
-            </button>
-          </div>
-          <span v-if="forecastAvailable" class="label">Forecast</span>
-          <div v-if="forecastAvailable" class="segmented segmented--mini" role="group" aria-label="Forecast horizon">
-            <button
-                :aria-pressed="forecastHorizon === 0"
-                :class="{ on: forecastHorizon === 0 }"
-                @click="forecastHorizon = 0"
-            >Off
-            </button>
-            <button
-                v-for="horizon in horizonsFor(groupBy)"
-                :key="horizon"
-                :aria-pressed="forecastHorizon === horizon"
-                :class="{ on: forecastHorizon === horizon }"
-                @click="forecastHorizon = horizon"
-            >{{ horizonLabel(horizon, groupBy) }}
             </button>
           </div>
         </div>
@@ -699,7 +675,7 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
           </th>
           <th v-if="!isNarrow || summaryMetric === 'expense'" class="col-num">
             <span class="th-hint" :title="HINT_COL_EXPENSE">
-              Expense<PhInfo :size="12" weight="bold" aria-hidden="true"/>
+              Estimated spending<PhInfo :size="12" weight="bold" aria-hidden="true"/>
             </span>
           </th>
           <th v-if="!isNarrow || summaryMetric === 'avgIncome'" class="col-num">Running avg income</th>
@@ -834,7 +810,6 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
 }
 
 .getting-started { display: grid; justify-items: start; gap: 12px; }
-.getting-started .empty-illust { width: 52px; height: 52px; margin: 0; border-radius: var(--r-inner); }
 .gs-title { font-family: var(--font-display); font-size: 24px; letter-spacing: -0.02em; }
 .gs-lead { max-width: 62ch; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
 .report-currencies, .summary-select { display: inline-flex; align-items: center; gap: 12px; }
@@ -981,7 +956,10 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
+.trend-controls .segmented { flex-wrap: wrap; border-radius: var(--r-inner); }
 .forecast-note {
   margin: 10px 2px 0;
   font-size: 11px;

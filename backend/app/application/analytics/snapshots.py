@@ -71,6 +71,7 @@ class SnapshotTimelineUseCase:
                     "label": account_label(directory, movement.account_id),
                     "currency": movement.currency,
                     "amount": movement.closing.amount,
+                    "amount_text": movement.closing.amount_text,
                     "delta": movement.delta,
                     "is_opening_capital": movement.is_opening_capital,
                     "snapshot_id": (

@@ -7,8 +7,8 @@ import { useThemeStore } from './stores/theme'
 import { useNotificationsStore } from './stores/notifications'
 import { useLoadingStore } from './stores/loading'
 import { getErrorMessage } from './api/errors'
-import { PhCaretDown, PhGear, PhSignOut } from '@phosphor-icons/vue'
-import { NAV_ITEMS, restorePageScroll } from './router'
+import { PhCaretDown, PhSignOut } from '@phosphor-icons/vue'
+import { PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS, restorePageScroll } from './router'
 import TheBottomNav from './components/TheBottomNav.vue'
 import TheAppFooter from './components/TheAppFooter.vue'
 import OnboardingGuide from './components/OnboardingGuide.vue'
@@ -141,7 +141,7 @@ async function logout() {
       </RouterLink>
       <nav class="header-nav" aria-label="Main navigation">
         <RouterLink
-          v-for="item in NAV_ITEMS"
+          v-for="item in PRIMARY_NAV_ITEMS"
           :key="item.path"
           :to="item.path"
           :title="item.label"
@@ -185,9 +185,9 @@ async function logout() {
               <span class="profile-menu-caption">Signed in as</span>
               <span class="profile-menu-email">{{ userEmail }}</span>
             </div>
-            <RouterLink to="/settings" class="profile-menu-item" role="menuitem" @click="closeMenu()">
-              <PhGear weight="duotone" :size="16" />
-              Settings
+            <RouterLink v-for="item in SECONDARY_NAV_ITEMS" :key="item.path" :to="item.path" class="profile-menu-item" role="menuitem" @click="closeMenu()">
+              <component :is="item.icon" weight="duotone" :size="16" aria-hidden="true" />
+              {{ item.label }}
             </RouterLink>
             <button
               type="button"

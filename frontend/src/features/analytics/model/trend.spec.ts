@@ -162,6 +162,6 @@ describe('trendBreakdown', () => {
 
 describe('trendOption', () => {
   it('finds the styling for a series', () => {
-    expect(trendOption('expense').label).toBe('Expenses')
+    expect(trendOption('expense').label).toBe('Estimated spending')
   })
 })

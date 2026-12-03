@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, useTemplateRef, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import ReconciliationForm from '../components/ReconciliationForm.vue'
+import ReconciliationReport from '../components/ReconciliationReport.vue'
+import type { Reconciliation } from '../types/reconciliation'
 import { balanceSnapshotsApi, type BalanceSnapshot, type BalanceSnapshotCreate } from '../api/balanceSnapshots'
 import { getErrorMessage } from '../api/errors'
-import type { AmountDraft } from '../types'
 import {
   analyticsApi,
   type BalanceByStorageEntry,
@@ -66,8 +69,10 @@ function accountCell(row: BalanceByStorageEntry, name: string): string {
 const groupBy = ref<GroupBy>('month')
 const { dateFrom, dateTo, activePreset, allRange, initRange } = useDateRange('YTD')
 
+type EditableSnapshot = Omit<BalanceSnapshot, 'amount'> & { amount: number | string }
+
 const formErrors = computed(() => ({
-  amount: Number.isFinite(form.value.amount) ? null : 'Enter an amount',
+  amount: form.value.amount !== '' && Number.isFinite(Number(form.value.amount)) ? null : 'Enter an amount',
 }))
 
 const amountFieldLabel = computed(() => {
@@ -77,18 +82,16 @@ const amountFieldLabel = computed(() => {
 
 const {
   showModal,
-  editing,
   removingId,
   touchedFields,
   saving,
   dirty,
   saveError,
   form,
-  openCreate: crudOpenCreate,
   openEdit,
   save: crudSave,
   remove: crudRemove,
-} = useCrudModal<BalanceSnapshot, AmountDraft<BalanceSnapshotCreate>>({
+} = useCrudModal<EditableSnapshot, BalanceSnapshotCreate>({
   defaultForm: () => ({
     storage_account_id: refs.storageAccounts[0]?.id || 0,
     date: localDateStr(),
@@ -100,24 +103,20 @@ const {
     amount: snap.amount,
   }),
   onCreate: async (data) => {
-    const { data: result } = await balanceSnapshotsApi.create({ ...data, amount: Number(data.amount) })
+    const { data: result } = await balanceSnapshotsApi.create(data)
     return result
   },
   onUpdate: async (id, data) => {
-    const { data: result } = await balanceSnapshotsApi.update(id, { ...data, amount: Number(data.amount) })
+    const { data: result } = await balanceSnapshotsApi.update(id, data)
     return result
   },
   onDelete: async (id) => {
     await balanceSnapshotsApi.delete(id)
   },
-  afterSave: async (isCreate, snapshot) => {
+  afterSave: async (_, snapshot) => {
     await refreshAfterMutation()
     if (snapshot.date < dateFrom.value || snapshot.date > dateTo.value) {
       notifications.add({ type: 'success', title: 'Balance saved', message: 'This date is outside the selected period. Choose All time to see it in the timeline.' })
-    }
-    if (isCreate && addBtnRef.value) {
-      const rect = addBtnRef.value.getBoundingClientRect()
-      spawn({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
     }
   },
   afterDelete: refreshAfterMutation,
@@ -132,13 +131,13 @@ function toggleTimelineDate(d: string) {
   openTimelineDates.value = s
 }
 
-function snapshotOf(entryDate: string, row: SnapshotTimelineEntry['rows'][number]): BalanceSnapshot | null {
+function snapshotOf(entryDate: string, row: SnapshotTimelineEntry['rows'][number]): EditableSnapshot | null {
   if (row.snapshot_id === null) return null
   return {
     id: row.snapshot_id,
     storage_account_id: row.account_id,
     date: entryDate,
-    amount: row.amount,
+    amount: row.amount_text,
   }
 }
 
@@ -160,13 +159,12 @@ function accountCurrency(accountId: number): string {
 interface LocationCard {
   id: number
   name: string
-  accounts: { id: number; ccy: string; name: string; latest: BalanceBreakdownItem | undefined }[]
+  accounts: { id: number; ccy: string; name: string; tracked: boolean; latest: BalanceBreakdownItem | undefined }[]
 }
 
 const latestBalances = computed(
   () => new Map(balances.value?.accounts.map(b => [b.account_id, b])),
 )
-const previousBalance = computed(() => latestBalances.value.get(form.value.storage_account_id))
 
 const locationCards = computed<LocationCard[]>(() =>
   refs.storageLocations.map((loc) => {
@@ -176,6 +174,7 @@ const locationCards = computed<LocationCard[]>(() =>
         const cur = refs.currencyById(a.currency_id)
         return {
           id: a.id,
+          tracked: a.track_balance,
           ccy: cur?.code ?? '?',
           name: cur?.name ?? cur?.code ?? '?',
           latest: latestBalances.value.get(a.id),
@@ -265,13 +264,55 @@ const totalEntries = computed(() =>
     .sort((a, b) => a.code.localeCompare(b.code)),
 )
 
-function openCreate(accountId = refs.storageAccounts[0]?.id) {
-  if (accountId) crudOpenCreate({ storage_account_id: accountId })
+const reconciliationDraft = ref<{ date: string; accountId?: number } | null>(null)
+const reportVisible = ref(false)
+const savedReview = ref<Reconciliation | null>(null)
+const requestedReview = ref<{ date?: string; from?: string; currency?: string }>({})
+const {
+  data: review, loading: reviewLoading, error: reviewError, execute: loadReview,
+} = useAsync(async () => {
+  const { date, from, currency } = requestedReview.value
+  return (await balanceSnapshotsApi.reconciliation(date, from, currency)).data
+})
+const trackedAccounts = computed(() => refs.storageAccounts.filter(account => account.track_balance))
+
+function openCreate(accountId?: number, atDate = localDateStr()) {
+  if (refs.storageAccounts.length) reconciliationDraft.value = { accountId, date: atDate }
 }
 
-function clearNewAmount() {
-  if (!editing.value) form.value.amount = ''
+function openReport(atDate?: string, from?: string, currency?: string) {
+  savedReview.value = null
+  requestedReview.value = { date: atDate, from, currency }
+  reportVisible.value = true
+  loadReview()
 }
+
+async function onReconciled(result: Reconciliation) {
+  reconciliationDraft.value = null
+  requestedReview.value = { date: result.date }
+  savedReview.value = result
+  reportVisible.value = true
+  notifications.add({ type: 'success', title: 'Balances saved', message: fmtDate(result.date) })
+  if (addBtnRef.value) {
+    const rect = addBtnRef.value.getBoundingClientRect()
+    spawn({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+  }
+  await refreshAfterMutation()
+}
+
+const route = useRoute()
+const router = useRouter()
+watch(() => route.query.review, param => {
+  if (typeof param !== 'string') return
+  const query = { ...route.query }
+  const from = typeof query.from === 'string' ? query.from : undefined
+  const currency = typeof query.convert_to === 'string' ? query.convert_to : undefined
+  delete query.review
+  delete query.from
+  delete query.convert_to
+  router.replace({ path: route.path, query })
+  openReport(param === 'latest' ? undefined : param, from, currency)
+}, { immediate: true })
 
 async function save() {
   if (formErrors.value.amount) {
@@ -308,16 +349,11 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
 
 <template>
   <div class="sections">
-  <BaseCard v-if="!needsSetup">
-    <PeriodFilterBar
-      v-model:dateFrom="dateFrom"
-      v-model:dateTo="dateTo"
-      v-model:groupBy="groupBy"
-      v-model:activePreset="activePreset"
-      :allRange="allRange"
-    >
-      <div ref="addBtn" data-onboarding="add-snapshot-btn"><BaseButton variant="primary" size="sm" :disabled="!refs.storageAccounts.length" @click="openCreate()">+ Add Snapshot</BaseButton></div>
-    </PeriodFilterBar>
+  <BaseCard v-if="!needsSetup" class="reconcile-actions">
+    <div ref="addBtn" data-onboarding="add-snapshot-btn">
+      <BaseButton variant="primary" :disabled="!trackedAccounts.length" @click="openCreate()">Reconcile balances</BaseButton>
+    </div>
+    <BaseButton v-if="balances?.accounts.length" @click="openReport()">Latest reconciliation</BaseButton>
   </BaseCard>
 
   <BaseCard v-if="balancesError || error" role="alert">
@@ -333,6 +369,57 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
       <p class="empty-sub">Set up an account, then record how much it holds on a given date.</p>
       <RouterLink to="/references?tab=accounts" class="btn btn--primary">Set up an account</RouterLink>
     </div>
+  </BaseCard>
+
+  <div v-if="!needsSetup" class="locations-grid">
+    <div v-for="loc in locationCards" :key="loc.id" class="card location-card">
+      <div class="row-between location-card-head">
+        <div class="row">
+          <span class="location-icon"><PhWallet :size="16" weight="duotone" /></span>
+          <span class="location-name">{{ loc.name }}</span>
+        </div>
+      </div>
+      <div class="stack location-accounts">
+        <div v-if="!loc.accounts.length" class="muted location-empty">No accounts yet</div>
+        <div v-for="acc in loc.accounts" :key="acc.id" class="row-between location-acc-row">
+          <div class="location-acc-detail">
+            <span>{{ acc.name }}</span>
+            <small v-if="acc.latest" class="muted">{{ fmtDate(acc.latest.latest_snapshot_date) }}</small>
+            <small v-else-if="!acc.tracked" class="muted">Income only</small>
+            <small v-else class="muted">{{ balances ? 'No balance recorded' : balancesError ? 'Balance unavailable' : 'Loading balance…' }}</small>
+          </div>
+          <span v-if="acc.latest" class="num location-acc-val">{{ fmtMoney(acc.latest.latest_snapshot_amount, acc.ccy) }}</span>
+          <button v-if="acc.tracked" type="button" class="record-balance" :aria-label="`Record balance for ${loc.name} ${acc.ccy}`" @click="openCreate(acc.id)">Record</button>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="location-add-acc"
+        :aria-label="`Add an account to ${loc.name}`"
+        @click="openNewAccount(loc.id)"
+      >
+        <PhPlus :size="13" weight="bold" />
+        <span>Add account</span>
+      </button>
+    </div>
+    <button
+      class="card location-add"
+      type="button"
+      @click="openNewLocation"
+    >
+      <PhPlus :size="18" weight="bold" />
+      <span>New location</span>
+    </button>
+  </div>
+
+  <BaseCard v-if="!needsSetup">
+    <PeriodFilterBar
+      v-model:dateFrom="dateFrom"
+      v-model:dateTo="dateTo"
+      v-model:groupBy="groupBy"
+      v-model:activePreset="activePreset"
+      :allRange="allRange"
+    />
   </BaseCard>
 
   <div v-if="!needsSetup" class="kpis">
@@ -362,46 +449,6 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
       <div class="stat-value">{{ history ? distinctSnapshotDates : '—' }}</div>
       <div v-if="history" class="stat-foot"><span class="muted">{{ totalKpiCount }} {{ totalKpiCount === 1 ? 'balance' : 'balances' }} recorded in this period</span></div>
     </BaseStatCard>
-  </div>
-
-  <div v-if="!needsSetup" class="locations-grid">
-    <div v-for="loc in locationCards" :key="loc.id" class="card location-card">
-      <div class="row-between location-card-head">
-        <div class="row">
-          <span class="location-icon"><PhWallet :size="16" weight="duotone" /></span>
-          <span class="location-name">{{ loc.name }}</span>
-        </div>
-      </div>
-      <div class="stack location-accounts">
-        <div v-if="!loc.accounts.length" class="muted location-empty">No accounts yet</div>
-        <div v-for="acc in loc.accounts" :key="acc.id" class="row-between location-acc-row">
-          <div class="location-acc-detail">
-            <span>{{ acc.name }}</span>
-            <small v-if="acc.latest" class="muted">{{ fmtDate(acc.latest.latest_snapshot_date) }}</small>
-            <small v-else class="muted">{{ balances ? 'No balance recorded' : balancesError ? 'Balance unavailable' : 'Loading balance…' }}</small>
-          </div>
-          <span v-if="acc.latest" class="num location-acc-val">{{ fmtMoney(acc.latest.latest_snapshot_amount, acc.ccy) }}</span>
-          <button type="button" class="record-balance" :aria-label="`Record balance for ${loc.name} ${acc.ccy}`" @click="openCreate(acc.id)">Record</button>
-        </div>
-      </div>
-      <button
-        type="button"
-        class="location-add-acc"
-        :aria-label="`Add an account to ${loc.name}`"
-        @click="openNewAccount(loc.id)"
-      >
-        <PhPlus :size="13" weight="bold" />
-        <span>Add account</span>
-      </button>
-    </div>
-    <button
-      class="card location-add"
-      type="button"
-      @click="openNewLocation"
-    >
-      <PhPlus :size="18" weight="bold" />
-      <span>New location</span>
-    </button>
   </div>
 
   <BaseDataTable v-if="!needsSetup && !error" :title="`Account balances at ${groupBy} end`" :loading="loading" :empty="!storageData.length" empty-message="No recorded balances for this period.">
@@ -458,7 +505,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
             <span class="snap-locs">
               <span v-for="loc in set.locations" :key="loc" class="snap-loc-chip">{{ loc }}</span>
             </span>
-            <span class="muted snap-meta-count">{{ set.captured_count }} of {{ set.rows.length }} updated</span>
+            <span class="muted snap-meta-count">{{ set.captured_count }} {{ set.captured_count === 1 ? 'balance' : 'balances' }} recorded</span>
           </div>
           <div class="snap-total">
             <div v-for="c in set.currencies" :key="c.code" class="snap-ccy-line">
@@ -480,6 +527,10 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
           </div>
         </button>
         <div v-if="openTimelineDates.has(set.date)" class="snap-body">
+          <div class="history-actions">
+            <BaseButton size="sm" @click="openReport(set.date)">View reconciliation</BaseButton>
+            <BaseButton size="sm" @click="openCreate(undefined, set.date)">Edit balances</BaseButton>
+          </div>
           <div class="snap-grid">
             <div
               v-for="r in set.rows"
@@ -500,7 +551,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
                 <div class="snap-cell-amt">
                   <span class="num">{{ fmtMoney(r.amount, r.currency) }}</span>
                   <span v-if="r.snapshot_id === null" class="muted snap-cell-since">
-                    unchanged since {{ fmtDate(r.since) }}
+                    last recorded {{ fmtDate(r.since) }}
                   </span>
                   <span v-else-if="r.is_opening_capital" class="muted snap-cell-since">
                     first tracked here
@@ -522,6 +573,15 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
   </BaseCard>
   </div>
 
+  <ReconciliationForm v-if="reconciliationDraft" :initial-date="reconciliationDraft.date"
+    :preferred-account="reconciliationDraft.accountId" @close="reconciliationDraft = null" @saved="onReconciled" />
+  <BaseModal :show="reportVisible" title="Reconciliation summary" :show-submit="false" cancel-label="Close" @close="reportVisible = false">
+    <ReconciliationReport v-if="savedReview" :report="savedReview" />
+    <p v-else-if="reviewLoading" role="status">Loading reconciliation…</p>
+    <div v-else-if="reviewError" role="alert">{{ reviewError }} <BaseButton size="sm" @click="loadReview">Retry</BaseButton></div>
+    <ReconciliationReport v-else-if="review" :report="review" />
+    <p v-else>Record a balance to start your reconciliation history.</p>
+  </BaseModal>
   <BaseModal :show="showNewLocationDialog" title="New storage location" submit-label="Add location" :dirty="!!newLocationName.trim()" :submit-disabled="!newLocationName.trim()" :submitting="setupSaving" :submit-error="setupError" @close="showNewLocationDialog = false" @submit="createLocation">
     <div class="form-group">
       <label for="new-location-name">Name</label>
@@ -560,10 +620,10 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
     </div>
   </BaseModal>
 
-  <BaseModal :show="showModal" :submitting="saving" :dirty="dirty" :submit-error="saveError" :submit-label="editing ? 'Save changes' : 'Record balance'" :title="`${editing ? 'Edit' : 'New'} Balance Snapshot`" @close="showModal = false" @submit="save">
+  <BaseModal :show="showModal" :submitting="saving" :dirty="dirty" :submit-error="saveError" submit-label="Save changes" title="Edit balance snapshot" @close="showModal = false" @submit="save">
     <div class="form-group">
       <label for="snapshot-storage_account_id">Account</label>
-      <select id="snapshot-storage_account_id" v-model.number="form.storage_account_id" required @change="clearNewAmount">
+      <select id="snapshot-storage_account_id" v-model.number="form.storage_account_id" required>
         <option v-for="acc in refs.storageAccounts" :key="acc.id" :value="acc.id">
           {{ refs.storageAccountLabel(acc) }}
         </option>
@@ -576,7 +636,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
     <div class="form-group">
       <label for="snapshot-amount">{{ amountFieldLabel }}</label>
       <input
-        id="snapshot-amount" v-model.number="form.amount"
+        id="snapshot-amount" :value="form.amount" @input="form.amount = ($event.target as HTMLInputElement).value"
         data-initial-focus
         type="number"
         step="0.00000001"
@@ -586,10 +646,6 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
         :aria-describedby="formErrors.amount && touchedFields.has('amount') ? 'snapshot-amount-error' : undefined"
         @blur="touchedFields = new Set([...touchedFields, 'amount'])"
       />
-      <div v-if="!editing && previousBalance" class="previous-balance field-hint">
-        <span>{{ fmtMoney(previousBalance.latest_snapshot_amount, previousBalance.currency) }} on {{ fmtDate(previousBalance.latest_snapshot_date) }}</span>
-        <button type="button" class="btn btn--sm" @click="form.amount = previousBalance!.latest_snapshot_amount">Use last balance</button>
-      </div>
       <p v-if="formErrors.amount && touchedFields.has('amount')" id="snapshot-amount-error" class="field-error">{{ formErrors.amount }}</p>
     </div>
   </BaseModal>
@@ -636,7 +692,8 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
   font-size: 12px;
   font-weight: 600;
 }
-.previous-balance { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.reconcile-actions, .history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.history-actions { margin-bottom: 12px; }
 .field-hint { color: var(--ink-2); font-size: 13px; margin-top: 8px; }
 .field-hint a { color: var(--accent-ink); }
 @media (max-width: 640px) { .record-balance { min-height: 44px; } }

@@ -84,12 +84,14 @@ class ExpenseCategoryAdmin(ModelView, model=ExpenseCategory):
         ExpenseCategory.id,
         ExpenseCategory.name,
         ExpenseCategory.budgeted_amount,
+        ExpenseCategory.currency_code,
         ExpenseCategory.tags,
         ExpenseCategory.user_id,
     ]
     form_columns = [
         ExpenseCategory.name,
         ExpenseCategory.budgeted_amount,
+        ExpenseCategory.currency_code,
         ExpenseCategory.tags,
         ExpenseCategory.user_id,
     ]

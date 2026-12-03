@@ -14,7 +14,12 @@ class SqlBalanceRepository:
 
     async def account_directory(self, user_id: int) -> dict[int, AccountInfo]:
         result = await self._db.execute(
-            select(StorageAccount.id, StorageLocation.name, Currency.code)
+            select(
+                StorageAccount.id,
+                StorageLocation.name,
+                Currency.code,
+                StorageAccount.track_balance,
+            )
             .join(
                 StorageLocation,
                 StorageAccount.storage_location_id == StorageLocation.id,
@@ -23,8 +28,8 @@ class SqlBalanceRepository:
             .where(StorageAccount.user_id == user_id)
         )
         return {
-            row[0]: AccountInfo(account_id=row[0], location=row[1], currency=row[2])
-            for row in result.all()
+            account_id: AccountInfo(account_id, location, currency, track_balance)
+            for account_id, location, currency, track_balance in result.all()
         }
 
     async def snapshot_dates(

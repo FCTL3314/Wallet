@@ -33,6 +33,7 @@ const props = defineProps<{
   activePreset: string
   allRange?: { from: string; to: string } | null
   extraFilters?: string[]
+  alwaysCompact?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -46,15 +47,16 @@ const sheetOpen = ref(false)
 const sheetRangeValid = ref(true)
 
 let media: MediaQueryList | null = null
-const compact = ref(false)
+const narrow = ref(false)
+const compact = computed(() => props.alwaysCompact || narrow.value)
 
 function onMediaChange(event: MediaQueryListEvent) {
-  compact.value = event.matches
+  narrow.value = event.matches
 }
 
 if (typeof window !== 'undefined') {
   media = window.matchMedia(COMPACT_QUERY)
-  compact.value = media.matches
+  narrow.value = media.matches
 }
 
 onMounted(() => media?.addEventListener('change', onMediaChange))

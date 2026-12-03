@@ -177,7 +177,7 @@ const ratesUsed = computed(() => {
       </section>
 
       <section class="bd-section">
-        <div class="label">How profit and spending are calculated</div>
+        <div class="label">How profit and estimated spending are calculated</div>
         <dl class="bd-math">
           <div class="bd-math-row">
             <dt>Income received</dt>
@@ -192,7 +192,7 @@ const ratesUsed = computed(() => {
             </dd>
           </div>
           <div class="bd-math-row bd-math-row--result">
-            <dt>Expense = max(0, income − profit)</dt>
+            <dt>Estimated spending = max(0, income − profit)</dt>
             <dd class="num">
               <template v-if="metrics.expense !== null">{{ fmtMoney(metrics.expense, ccy) }}</template>
               <span v-else class="muted">not derived</span>

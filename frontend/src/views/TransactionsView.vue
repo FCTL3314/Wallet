@@ -16,6 +16,7 @@ import { useReferencesStore } from '../stores/references'
 import { useNotificationsStore } from '../stores/notifications'
 import { fmtAmount, fmtDate, fmtMoney, localDateStr } from '../utils/format'
 import type { AmountDraft } from '../types'
+import type { IncomePair } from '../features/income/model/recentIncomePairs'
 import { useSuccessAnimation } from '../composables/useSuccessAnimation'
 import { useTable, createColumnHelper } from '../composables/useTable'
 import { useCreateShortcut } from '../composables/useCreateShortcut'
@@ -28,6 +29,7 @@ import BaseStatCard from '../components/BaseStatCard.vue'
 import BaseButton from '../components/BaseButton.vue'
 import EditDeleteActions from '../components/EditDeleteActions.vue'
 import PeriodFilterBar from '../components/PeriodFilterBar.vue'
+import RecentIncomeShortcuts from '../components/RecentIncomeShortcuts.vue'
 import { PhWallet } from '@phosphor-icons/vue'
 
 const ALL_FILTER = 'all' as const
@@ -41,6 +43,7 @@ const { storageAccounts, incomeSources, loaded: refsLoaded } = storeToRefs(refs)
 const { spawn } = useSuccessAnimation()
 const addBtnRef = useTemplateRef<HTMLElement>('addBtn')
 const sentinel = useTemplateRef<HTMLElement>('sentinel')
+const amountInput = useTemplateRef<HTMLInputElement>('amountInput')
 
 const items = ref<Transaction[]>([])
 const loading = ref(false)
@@ -175,6 +178,13 @@ useCreateShortcut(() => refsLoaded.value, openCreate)
 function onAccountChange() {
   const account = storageAccounts.value.find(a => a.id === form.value.storage_account_id)
   form.value.currency_id = account?.currency_id ?? 0
+}
+
+function useIncomePair(pair: IncomePair) {
+  form.value.storage_account_id = pair.storage_account_id
+  form.value.income_source_id = pair.income_source_id
+  onAccountChange()
+  amountInput.value?.focus()
 }
 
 const formErrors = computed(() => ({
@@ -535,10 +545,17 @@ const totalCount = computed(() => summary.value?.count ?? 0)
     @close="showModal = false"
     @submit="save"
   >
+    <RecentIncomeShortcuts
+      v-if="!editing"
+      :account-id="queryFilters.storage_account_id"
+      :source-id="queryFilters.income_source_id"
+      @select="useIncomePair"
+    />
     <div class="form-group">
       <label for="income-amount">{{ amountFieldLabel }}</label>
       <input
         id="income-amount"
+        ref="amountInput"
         v-model.number="form.amount"
         data-initial-focus
         type="number"
@@ -573,14 +590,17 @@ const totalCount = computed(() => summary.value?.count ?? 0)
         <option v-for="src in incomeSources" :key="src.id" :value="src.id">{{ src.name }}</option>
       </select>
     </div>
-    <div class="form-group">
-      <label for="income-description">Description (optional)</label>
-      <input id="income-description" v-model="form.description" type="text" maxlength="500" />
-    </div>
+    <details class="form-group income-note" :open="Boolean(editing?.description)">
+      <summary>Note (optional)</summary>
+      <input id="income-description" v-model="form.description" aria-label="Note" type="text" maxlength="500" />
+    </details>
   </BaseModal>
 </template>
 
 <style scoped>
+.income-note summary { width: fit-content; color: var(--ink-2); cursor: pointer; }
+.income-note input { margin-top: 6px; }
+
 .filter-field {
   display: inline-flex;
   align-items: center;

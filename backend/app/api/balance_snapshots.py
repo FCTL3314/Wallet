@@ -3,13 +3,16 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.api.container import BalanceSnapshots
+from app.api.container import BalanceSnapshots, Converters, Reconciliation
+from app.application.snapshots import ReconciliationBalance
 from app.core.dependencies import get_current_user
 from app.models import User
 from app.schemas.balance_snapshot import (
     BalanceSnapshotCreate,
     BalanceSnapshotResponse,
     BalanceSnapshotUpdate,
+    ReconciliationResponse,
+    ReconciliationWrite,
 )
 
 router = APIRouter(prefix="/balance-snapshots", tags=["balance-snapshots"])
@@ -39,6 +42,33 @@ async def create_snapshot(
     body: BalanceSnapshotCreate, user: CurrentUser, service: BalanceSnapshots
 ):
     return await service.create(user.id, body.model_dump())
+
+
+@router.get("/reconciliation", response_model=ReconciliationResponse | None)
+async def review_balances(
+    user: CurrentUser,
+    review: Reconciliation,
+    converters: Converters,
+    selected_date: Annotated[date | None, Query(alias="date")] = None,
+    previous_date: date | None = None,
+    convert_to: str | None = None,
+):
+    target = user.base_currency_code
+    if convert_to is not None:
+        target = await converters.resolve_target(user.id, target, convert_to, None)
+    return await review.execute(user.id, selected_date, target, previous_date)
+
+
+@router.put("/reconciliation", response_model=ReconciliationResponse)
+async def reconcile_balances(
+    body: ReconciliationWrite,
+    user: CurrentUser,
+    service: BalanceSnapshots,
+    review: Reconciliation,
+):
+    balances = [ReconciliationBalance(**item.model_dump()) for item in body.accounts]
+    await service.reconcile(user.id, body.date, balances)
+    return await review.execute(user.id, body.date, user.base_currency_code)
 
 
 @router.put("/{snapshot_id}", response_model=BalanceSnapshotResponse)

@@ -55,6 +55,7 @@ export interface StorageAccount {
   id: number
   storage_location_id: number
   currency_id: number
+  track_balance: boolean
   storage_location?: StorageLocation
   currency?: Currency
 }
@@ -68,6 +69,7 @@ export interface ExpenseCategory {
   id: number
   name: string
   budgeted_amount: number
+  currency_code: string | null
   tags: string[]
 }
 
@@ -96,7 +98,7 @@ export const storageLocationsApi = createCrudApi<StorageLocation, { name: string
 
 export const storageAccountsApi = createCrudApi<
   StorageAccount,
-  { storage_location_id: number; currency_id: number }
+  { storage_location_id: number; currency_id: number; track_balance?: boolean }
 >('storage-accounts')
 
 export const incomeSourcesApi = createCrudApi<IncomeSource, { name: string }>('income-sources')

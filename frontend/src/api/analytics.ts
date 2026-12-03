@@ -121,12 +121,33 @@ export interface ExpenseTemplateItem {
   id: number
   name: string
   budgeted_amount: number
+  currency_code: string | null
   tags: string[]
 }
 
-export interface ExpenseTemplate {
+export interface PlanTotals {
+  total: number | null
+  totals: Record<string, number>
+  unassigned_amount: number
+  missing_rates: string[]
+}
+
+export interface TagPlan extends PlanTotals {
+  tag: string | null
+  count: number
+}
+
+export interface ExpenseTemplate extends PlanTotals {
   items: ExpenseTemplateItem[]
-  total: number
+  currency: string | null
+  as_of: string
+  by_tag: TagPlan[]
+  stale_rates: string[]
+}
+
+export interface ExpenseTemplateParams {
+  convert_to?: string
+  as_of?: string
 }
 
 export interface SnapshotRef {
@@ -222,6 +243,7 @@ export interface SnapshotTimelineRow {
   label: string
   currency: string
   amount: number
+  amount_text: string
   delta: number
   is_opening_capital: boolean
   snapshot_id: number | null
@@ -259,7 +281,7 @@ export const analyticsApi = {
     api.get<BalanceByStorageEntry[]>('/analytics/balance-by-storage', { params }),
   snapshotTimeline: (params: SnapshotTimelineParams) =>
     api.get<SnapshotTimelineEntry[]>('/analytics/snapshot-timeline', { params }),
-  expenseTemplate: () => api.get<ExpenseTemplate>('/analytics/expense-template'),
+  expenseTemplate: (params?: ExpenseTemplateParams) => api.get<ExpenseTemplate>('/analytics/expense-template', { params }),
   balanceBreakdown: () => api.get<BalanceBreakdown>('/analytics/balance-breakdown'),
   dateRange: () => api.get<DateRange>('/analytics/date-range'),
 }

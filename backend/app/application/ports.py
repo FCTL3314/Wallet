@@ -64,7 +64,7 @@ class RateRepository(Protocol):
 
 
 class ExpenseCategoryRepository(Protocol):
-    async def list_for_user(self, user_id: int) -> list[BudgetedCategory]: ...
+    async def budgeted(self, user_id: int) -> list[BudgetedCategory]: ...
 
 
 class ActivityRepository(Protocol):

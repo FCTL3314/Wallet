@@ -10,6 +10,7 @@ from app.application.analytics.balances import (
 from app.application.analytics.converter import ConverterFactory
 from app.application.analytics.explain import ExplainPeriodUseCase
 from app.application.analytics.income import IncomeBySourceUseCase
+from app.application.analytics.reconciliation import ReconciliationUseCase
 from app.application.analytics.reference import (
     DateRangeUseCase,
     ExpenseTemplateUseCase,
@@ -18,6 +19,7 @@ from app.application.analytics.snapshots import SnapshotTimelineUseCase
 from app.application.analytics.summary import SummaryUseCase
 from app.application.auth import AuthService
 from app.application.currencies import CurrencyService
+from app.application.expense_categories import ExpenseCategoryService
 from app.application.oauth import OAuthSignIn
 from app.application.snapshots import BalanceSnapshotService
 from app.application.storage import StorageAccountService
@@ -47,6 +49,7 @@ from app.infrastructure.security import (
 from app.infrastructure.db.repositories.transactions import TransactionFilters
 from app.models import (
     BalanceSnapshot,
+    ExpenseCategory,
     StorageAccount,
     Transaction,
 )
@@ -90,12 +93,28 @@ def get_snapshot_timeline_use_case(db: Db) -> SnapshotTimelineUseCase:
     return SnapshotTimelineUseCase(SqlBalanceRepository(db))
 
 
+def get_reconciliation_use_case(db: Db) -> ReconciliationUseCase:
+    return ReconciliationUseCase(
+        SqlBalanceRepository(db), SqlIncomeRepository(db), _converters(db)
+    )
+
+
 def get_date_range_use_case(db: Db) -> DateRangeUseCase:
     return DateRangeUseCase(SqlActivityRepository(db))
 
 
 def get_expense_template_use_case(db: Db) -> ExpenseTemplateUseCase:
-    return ExpenseTemplateUseCase(SqlExpenseCategoryRepository(db))
+    return ExpenseTemplateUseCase(
+        SqlExpenseCategoryRepository(db),
+        SqlCurrencyRepository(db),
+        SqlRateRepository(db),
+    )
+
+
+def get_expense_category_service(db: Db) -> ExpenseCategoryService[ExpenseCategory]:
+    return ExpenseCategoryService(
+        SqlExpenseCategoryRepository(db), SqlCurrencyRepository(db)
+    )
 
 
 def get_transaction_service(
@@ -146,9 +165,13 @@ BalanceBreakdown = Annotated[
 SnapshotTimeline = Annotated[
     SnapshotTimelineUseCase, Depends(get_snapshot_timeline_use_case)
 ]
+Reconciliation = Annotated[ReconciliationUseCase, Depends(get_reconciliation_use_case)]
 DateRange = Annotated[DateRangeUseCase, Depends(get_date_range_use_case)]
 ExpenseTemplate = Annotated[
     ExpenseTemplateUseCase, Depends(get_expense_template_use_case)
+]
+ExpenseCategories = Annotated[
+    ExpenseCategoryService[ExpenseCategory], Depends(get_expense_category_service)
 ]
 Transactions = Annotated[
     TransactionService[TransactionFilters],

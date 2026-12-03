@@ -116,8 +116,15 @@ async def snapshot_timeline(
 
 
 @router.get("/expense-template", response_model=ExpenseTemplateResponse)
-async def expense_template(user: CurrentUser, use_case: ExpenseTemplate):
-    return await use_case.execute(user.id)
+async def expense_template(
+    user: CurrentUser,
+    use_case: ExpenseTemplate,
+    convert_to: ConvertTo = None,
+    as_of: date | None = None,
+):
+    return await use_case.execute(
+        user.id, user.base_currency_code, convert_to, as_of or date.today()
+    )
 
 
 @router.get("/balance-breakdown", response_model=BalanceBreakdownResponse)

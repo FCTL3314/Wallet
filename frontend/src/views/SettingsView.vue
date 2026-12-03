@@ -269,7 +269,7 @@ const submitPassword = handlePasswordSubmit(async (values) => {
       <div class="appearance-row">
         <div class="appearance-row-text">
           <label class="appearance-label" for="base-currency">Base currency</label>
-          <span class="appearance-hint">Dashboard totals are converted to this currency. Monthly budget amounts keep their entered values.</span>
+          <span class="appearance-hint">Default currency for report totals. Each recurring expense keeps its own currency.</span>
         </div>
         <select
           id="base-currency"

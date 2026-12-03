@@ -4,10 +4,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { useReferencesStore } from '../stores/references'
 import { usePreferredCurrency } from '../composables/useConversionTarget'
 import { useNotificationsStore } from '../stores/notifications'
+import { getErrorMessage } from '../api/errors'
 import {
   currenciesApi, storageLocationsApi, storageAccountsApi, incomeSourcesApi,
   type Currency, type StorageLocation, type IncomeSource, type CatalogCurrency,
-  type RateInfo,
+  type RateInfo, type StorageAccount,
 } from '../api/references'
 import { fmtDate, fmtRate, localDateStr, parseDate } from '../utils/format'
 import { useAsync } from '../composables/useAsync'
@@ -55,12 +56,27 @@ const activeTab = computed<ReferencesTab>({
 const locationCrud = useCrudSection(storageLocationsApi, fetchAll, { entityName: 'Location' })
 const accountCrud = useCrudSection(storageAccountsApi, fetchAll, { entityName: 'Account' })
 const sourceCrud = useCrudSection(incomeSourcesApi, fetchAll, { entityName: 'Income source' })
+const pendingTracking = ref(new Set<number>())
+
+async function toggleTracking(account: StorageAccount) {
+  if (pendingTracking.value.has(account.id)) return
+  pendingTracking.value.add(account.id)
+  try {
+    const { data } = await storageAccountsApi.update(account.id, { track_balance: !account.track_balance })
+    refs.storageAccounts = refs.storageAccounts.map(item => item.id === account.id ? data : item)
+  } catch (error) {
+    notifications.add({ type: 'error', title: 'Could not change account tracking', message: getErrorMessage(error) })
+  } finally {
+    pendingTracking.value.delete(account.id)
+  }
+}
+
 const needsCurrency = computed(() => !refs.currencies.length)
 const needsLocation = computed(() => !refs.storageLocations.length)
 const accountSetupReady = computed(() => !needsCurrency.value && !needsLocation.value)
 const setupLink = computed(() => {
-  if (activeTab.value === 'accounts' && refs.storageAccounts.length) {
-    return { to: '/balance-snapshots?create=1', label: 'Record a balance' }
+  if (activeTab.value === 'accounts' && refs.storageAccounts.some(account => account.track_balance)) {
+    return { to: '/balance-snapshots?create=1', label: 'Reconcile balances' }
   }
   if (activeTab.value === 'income' && refs.incomeSources.length && refs.storageAccounts.length) {
     return { to: '/transactions?create=1', label: 'Record income' }
@@ -662,7 +678,14 @@ async function saveEditSource() {
         </select>
       </template>
       <template #default="{ item: a }">
-        <span>{{ refs.storageAccountLabel(a) }}</span>
+        <div class="account-tracking">
+          <span>{{ refs.storageAccountLabel(a) }}</span>
+          <button type="button" class="btn btn--sm" role="switch" :aria-checked="a.track_balance"
+            :aria-label="`Include ${refs.storageAccountLabel(a)} in balance checks`"
+            :disabled="pendingTracking.has(a.id)" @click="toggleTracking(a)">
+            {{ a.track_balance ? 'Track balances' : 'Income only' }}
+          </button>
+        </div>
         <BaseConfirmButton :item-name="refs.storageAccountLabel(a)" @confirm="deleteAccount(a.id)" />
       </template>
     </SettingsSection>
@@ -799,6 +822,7 @@ async function saveEditSource() {
 </template>
 
 <style scoped>
+.account-tracking { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ref-tabs-card { padding: 14px 16px; }
 .ref-tabs { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
 .ref-pane { display: flex; flex-direction: column; gap: var(--gap-section); }

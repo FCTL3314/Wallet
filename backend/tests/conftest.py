@@ -193,6 +193,7 @@ async def ref_data(db_session: AsyncSession, test_user: User) -> dict:
     expense_category = ExpenseCategory(
         name="Food",
         budgeted_amount=Decimal("500.00"),
+        currency_code=currency.code,
         user_id=test_user.id,
     )
     db_session.add(expense_category)

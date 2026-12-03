@@ -23,16 +23,19 @@ class StorageLocationResponse(BaseModel):
 class StorageAccountCreate(BaseModel):
     storage_location_id: int
     currency_id: int
+    track_balance: bool = True
 
 
 class StorageAccountUpdate(BaseModel):
     storage_location_id: int | None = None
+    track_balance: bool = True
 
 
 class StorageAccountResponse(BaseModel):
     id: int
     storage_location_id: int
     currency_id: int
+    track_balance: bool
     storage_location: StorageLocationResponse | None = None
     currency: CurrencyResponse | None = None
 

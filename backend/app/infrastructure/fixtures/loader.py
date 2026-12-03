@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_password
+from app.domain.expenses import budget_currency
 from app.domain.transactions import TransactionType
 from app.models import (
     BalanceSnapshot,
@@ -255,6 +256,11 @@ async def load_expense_categories(
                     user_id=user.id,
                     name=name,
                     budgeted_amount=Decimal(record["budgeted_amount"]),
+                    currency_code=budget_currency(
+                        list(ctx.currencies),
+                        user.base_currency_code,
+                        record.get("currency"),
+                    ),
                     tags=record.get("tags", []),
                 )
             )

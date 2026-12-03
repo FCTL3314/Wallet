@@ -118,8 +118,8 @@ class SqlTransactionRepository:
         if sort.field == "amount":
             return q.order_by(order(Transaction.amount))
         if sort.field == "date":
-            return q.order_by(order(Transaction.date))
-        return q.order_by(Transaction.date.desc())
+            return q.order_by(order(Transaction.date), order(Transaction.id))
+        return q.order_by(Transaction.date.desc(), Transaction.id.desc())
 
     async def totals_by_currency(
         self, user_id: int, filters: TransactionFilters

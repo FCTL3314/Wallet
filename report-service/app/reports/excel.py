@@ -131,7 +131,7 @@ async def _sheet_income_sources(wb, db: AsyncSession, user_id: int) -> None:
 
 async def _sheet_expense_categories(wb, db: AsyncSession, user_id: int) -> None:
     ws = wb.create_sheet("Expense Categories")
-    _write_header(ws, ["Name", "Budgeted Amount", "Tags"])
+    _write_header(ws, ["Name", "Budgeted Amount", "Tags", "Currency"])
 
     result = await db.execute(
         select(ExpenseCategory)
@@ -143,6 +143,7 @@ async def _sheet_expense_categories(wb, db: AsyncSession, user_id: int) -> None:
             cat.name,
             float(cat.budgeted_amount),
             ", ".join(cat.tags) if cat.tags else "",
+            cat.currency_code,
         ])
 
 

@@ -8,6 +8,7 @@ class AccountInfo:
     account_id: int
     location: str
     currency: str
+    track_balance: bool = True
 
     @property
     def label(self) -> str:
@@ -25,6 +26,11 @@ class AccountBalance:
     amount: Decimal
     as_of: date
     snapshot_id: int
+
+    @property
+    def amount_text(self) -> str:
+        whole, _, fraction = format(self.amount, "f").partition(".")
+        return f"{whole}.{fraction.rstrip('0').ljust(2, '0')}"
 
 
 @dataclass
