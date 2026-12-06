@@ -2,14 +2,14 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { PhDotsThreeOutline } from '@phosphor-icons/vue'
-import { PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS } from '../router'
+import { MOBILE_MORE_NAV_ITEMS, MOBILE_PRIMARY_NAV_ITEMS } from '../router'
 import { useNarrowViewport } from '../composables/useNarrowViewport'
 import BaseBottomSheet from './BaseBottomSheet.vue'
 
 const route = useRoute()
 const sheetOpen = ref(false)
 const { isNarrow } = useNarrowViewport()
-const currentSecondary = computed(() => SECONDARY_NAV_ITEMS.find((item) => item.path === route.path))
+const currentSecondary = computed(() => MOBILE_MORE_NAV_ITEMS.find((item) => item.path === route.path))
 const moreLabel = computed(() => currentSecondary.value ? `More sections, current section: ${currentSecondary.value.label}` : 'More sections')
 
 watch(() => route.fullPath, () => { sheetOpen.value = false })
@@ -21,7 +21,7 @@ watch(isNarrow, (narrow) => {
 <template>
   <nav class="bottom-nav" aria-label="Primary navigation">
     <RouterLink
-      v-for="item in PRIMARY_NAV_ITEMS"
+      v-for="item in MOBILE_PRIMARY_NAV_ITEMS"
       :key="item.path"
       :to="item.path"
       class="bottom-nav-item"
@@ -47,7 +47,7 @@ watch(isNarrow, (narrow) => {
   <BaseBottomSheet v-model="sheetOpen" title="More sections" :show-done="false">
     <nav class="sheet-nav" aria-label="More sections">
       <RouterLink
-        v-for="item in SECONDARY_NAV_ITEMS"
+        v-for="item in MOBILE_MORE_NAV_ITEMS"
         :key="item.path"
         :to="item.path"
         class="sheet-item"

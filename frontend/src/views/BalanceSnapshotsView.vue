@@ -30,17 +30,72 @@ import BaseButton from '../components/BaseButton.vue'
 import EditDeleteActions from '../components/EditDeleteActions.vue'
 import PeriodFilterBar from '../components/PeriodFilterBar.vue'
 import { useSuccessAnimation } from '../composables/useSuccessAnimation'
-import { PhWallet, PhCaretDown, PhPlus } from '@phosphor-icons/vue'
-import { storageLocationsApi, storageAccountsApi } from '../api/references'
+import {
+  PhBank,
+  PhCaretDown,
+  PhCoins,
+  PhCreditCard,
+  PhMoney,
+  PhPlus,
+  PhSliders,
+  PhSparkle,
+  PhVault,
+  PhWallet,
+} from '@phosphor-icons/vue'
+import { currenciesApi, storageLocationsApi, storageAccountsApi, type RateInfo } from '../api/references'
+import { usePreferredCurrency } from '../composables/useConversionTarget'
+import { convertCurrencyTotals, formatFreshness, locationKind, type LocationKind } from '../features/dashboard/model/overview'
+import QuickSetupModal from '../components/QuickSetupModal.vue'
 
-const HINT_TOTAL_BALANCE = 'Each account contributes its most recent balance across all dates. Totals are shown separately for each currency.'
+const LOCATION_ICONS: Record<LocationKind, unknown> = {
+  bank: PhBank,
+  cash: PhMoney,
+  card: PhCreditCard,
+  crypto: PhCoins,
+  savings: PhVault,
+  wallet: PhWallet,
+}
+
+const HINT_TOTAL_BALANCE = 'Each account contributes its most recent balance across all dates, independent of the history filter below.'
 
 const refs = useReferencesStore()
 const notifications = useNotificationsStore()
+const baseCurrency = usePreferredCurrency()
+const todayIso = computed(() => localDateStr())
 const needsSetup = computed(() => refs.loaded && !refs.storageAccounts.length)
+const showQuickSetup = ref(false)
+const historyTab = ref<'timeline' | 'table'>('timeline')
+const latestRates = ref<Record<number, RateInfo>>({})
 const { spawn } = useSuccessAnimation()
 const addBtnRef = useTemplateRef<HTMLElement>('addBtn')
 const {data: balances, execute: loadBalances, error: balancesError} = useAsync(async () => (await analyticsApi.balanceBreakdown()).data)
+
+async function loadRates() {
+  if (!baseCurrency.value || refs.currencies.length < 2) {
+    latestRates.value = {}
+    return
+  }
+  try {
+    latestRates.value = (await currenciesApi.ratesAll(baseCurrency.value)).data
+  } catch {
+    latestRates.value = {}
+  }
+}
+
+watch([baseCurrency, () => refs.currencies.length], loadRates, { immediate: true })
+
+const convertedTotal = computed(() =>
+  convertCurrencyTotals(
+    balances.value?.totals ?? {},
+    refs.currencies,
+    latestRates.value,
+    baseCurrency.value,
+  ),
+)
+
+function iconForLocation(name: string) {
+  return LOCATION_ICONS[locationKind(name)]
+}
 
 const allCurrencies = computed(() => {
   const seen = new Set<string>()
@@ -380,12 +435,59 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
 
 <template>
   <div class="sections">
-  <BaseCard v-if="!needsSetup" class="reconcile-actions">
-    <div ref="addBtn" data-onboarding="add-snapshot-btn">
-      <BaseButton variant="primary" :disabled="!trackedAccounts.length" @click="openCreate()">Reconcile balances</BaseButton>
+  <div v-if="!needsSetup" class="card balances-top">
+    <div class="balances-top-main">
+      <div class="kpis balances-kpis">
+        <BaseStatCard flat label="Current total balance" :hint="HINT_TOTAL_BALANCE">
+          <template v-if="convertedTotal.total !== null && baseCurrency && totalEntries.length > 1">
+            <div class="stat-value balances-hero-val">
+              <span class="stat-currency">{{ baseCurrency }}</span>{{ fmtAmount(convertedTotal.total) }}
+            </div>
+            <div v-if="convertedTotal.shares.length > 1" class="alloc-bar balances-alloc" aria-hidden="true">
+              <span
+                v-for="share in convertedTotal.shares"
+                :key="share.code"
+                class="alloc-seg"
+                :style="{ width: `${share.pct}%`, background: share.color }"
+              />
+            </div>
+            <div class="alloc-legend">
+              <span v-for="entry in totalEntries" :key="entry.code" class="alloc-item num">
+                {{ fmtMoney(entry.amount, entry.code) }}
+              </span>
+            </div>
+          </template>
+          <template v-else-if="!totalEntries.length">
+            <div class="stat-value">—</div>
+            <div class="stat-foot"><span class="muted">No balances recorded yet</span></div>
+          </template>
+          <template v-else-if="totalEntries.length === 1">
+            <div class="stat-value">
+              <span class="stat-currency">{{ totalEntries[0]?.code }}</span>{{ fmtAmount(totalEntries[0]?.amount ?? 0) }}
+            </div>
+          </template>
+          <template v-else>
+            <div class="totals-list">
+              <div v-for="entry in totalEntries" :key="entry.code" class="totals-row">
+                <span class="totals-code">{{ entry.code }}</span>
+                <span class="num totals-amount">{{ fmtAmount(entry.amount) }}</span>
+              </div>
+            </div>
+          </template>
+        </BaseStatCard>
+      </div>
     </div>
-    <BaseButton v-if="balances?.accounts.length" @click="openReport()">Latest reconciliation</BaseButton>
-  </BaseCard>
+    <div class="reconcile-actions">
+      <div ref="addBtn" data-onboarding="add-snapshot-btn">
+        <BaseButton variant="primary" :disabled="!trackedAccounts.length" @click="openCreate()">Update balances</BaseButton>
+      </div>
+      <BaseButton v-if="balances?.accounts.length" @click="openReport()">Latest balance check</BaseButton>
+      <RouterLink to="/references?tab=accounts" class="btn btn--ghost">
+        <PhSliders :size="15" weight="duotone" aria-hidden="true" />
+        Manage tracking
+      </RouterLink>
+    </div>
+  </div>
 
   <BaseCard v-if="balancesError || error" role="alert">
     <div class="row-between">
@@ -397,8 +499,14 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
     <div class="empty">
       <div class="empty-illust"><PhWallet :size="34" weight="duotone" /></div>
       <p class="empty-title">Track your first balance</p>
-      <p class="empty-sub">Set up an account, then record how much it holds on a given date.</p>
-      <RouterLink to="/references?tab=accounts" class="btn btn--primary">Set up an account</RouterLink>
+      <p class="empty-sub">Create a bank or wallet account, then record how much it holds on a given date.</p>
+      <div class="empty-actions">
+        <button type="button" class="btn btn--primary" @click="showQuickSetup = true">
+          <PhSparkle :size="16" weight="duotone" aria-hidden="true" />
+          Quick setup (1 step)
+        </button>
+        <RouterLink to="/references?tab=accounts" class="btn">Manual setup</RouterLink>
+      </div>
     </div>
   </BaseCard>
 
@@ -406,21 +514,30 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
     <div v-for="loc in locationCards" :key="loc.id" class="card location-card">
       <div class="row-between location-card-head">
         <div class="row">
-          <span class="location-icon"><PhWallet :size="16" weight="duotone" /></span>
+          <span class="location-icon"><component :is="iconForLocation(loc.name)" :size="17" weight="duotone" aria-hidden="true" /></span>
           <span class="location-name">{{ loc.name }}</span>
         </div>
+        <span class="muted location-acc-count">{{ loc.accounts.length }} {{ loc.accounts.length === 1 ? 'acct' : 'accts' }}</span>
       </div>
       <div class="stack location-accounts">
         <div v-if="!loc.accounts.length" class="muted location-empty">No accounts yet</div>
-        <div v-for="acc in loc.accounts" :key="acc.id" class="row-between location-acc-row">
+        <div
+          v-for="acc in loc.accounts"
+          :key="acc.id"
+          class="row-between location-acc-row"
+          :class="{ 'location-acc-row--muted': !acc.tracked || (acc.latest && acc.latest.latest_snapshot_amount === 0) }"
+        >
           <div class="location-acc-detail">
-            <span>{{ acc.name }}</span>
-            <small v-if="acc.latest" class="muted">{{ fmtDate(acc.latest.latest_snapshot_date) }}</small>
-            <small v-else-if="!acc.tracked" class="muted">Income only</small>
+            <span class="location-acc-title">
+              <span class="location-ccy-tag">{{ acc.ccy }}</span>
+              <span v-if="!acc.tracked" class="chip location-income-chip">Income only</span>
+            </span>
+            <small v-if="acc.latest" class="muted">{{ formatFreshness(acc.latest.latest_snapshot_date, todayIso) }} · {{ fmtDate(acc.latest.latest_snapshot_date) }}</small>
+            <small v-else-if="!acc.tracked" class="muted">Excluded from balance checks</small>
             <small v-else class="muted">{{ balances ? 'No balance recorded' : balancesError ? 'Balance unavailable' : 'Loading balance…' }}</small>
           </div>
           <span v-if="acc.latest" class="num location-acc-val">{{ fmtMoney(acc.latest.latest_snapshot_amount, acc.ccy) }}</span>
-          <button v-if="acc.tracked" type="button" class="record-balance" :aria-label="`Record balance for ${loc.name} ${acc.ccy}`" @click="openCreate(acc.id)">Record</button>
+          <button v-if="acc.tracked" type="button" class="record-balance" :aria-label="`Record balance for ${loc.name} ${acc.ccy}`" @click="openCreate(acc.id)">Update</button>
         </div>
       </div>
       <button
@@ -439,11 +556,23 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
       @click="openNewLocation"
     >
       <PhPlus :size="18" weight="bold" />
-      <span>New location</span>
+      <span>New bank or wallet</span>
     </button>
   </div>
 
-  <BaseCard v-if="!needsSetup">
+  <BaseCard v-if="!needsSetup" class="history-filter-card">
+    <div class="history-filter-head">
+      <div>
+        <div class="label">History</div>
+        <div class="history-meta muted">
+          {{ history ? `${distinctSnapshotDates} ${distinctSnapshotDates === 1 ? 'check date' : 'check dates'} · ${totalKpiCount} ${totalKpiCount === 1 ? 'snapshot' : 'snapshots'}` : 'Loading history…' }}
+        </div>
+      </div>
+      <div class="segmented" role="group" aria-label="History view">
+        <button type="button" :class="{ on: historyTab === 'timeline' }" :aria-pressed="historyTab === 'timeline'" @click="historyTab = 'timeline'">Timeline</button>
+        <button type="button" :class="{ on: historyTab === 'table' }" :aria-pressed="historyTab === 'table'" @click="historyTab = 'table'">Month-end table</button>
+      </div>
+    </div>
     <PeriodFilterBar
       v-model:dateFrom="dateFrom"
       v-model:dateTo="dateTo"
@@ -453,36 +582,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
     />
   </BaseCard>
 
-  <div v-if="!needsSetup" class="kpis">
-    <BaseStatCard label="Latest balance" :hint="HINT_TOTAL_BALANCE">
-      <template v-if="!totalEntries.length">
-        <div class="stat-value">—</div>
-      </template>
-      <template v-else-if="totalEntries.length === 1">
-        <div class="stat-value">
-          <span class="stat-currency">{{ totalEntries[0]?.code }}</span>{{ fmtAmount(totalEntries[0]?.amount ?? 0) }}
-        </div>
-      </template>
-      <template v-else>
-        <div class="totals-list">
-          <div v-for="entry in totalEntries" :key="entry.code" class="totals-row">
-            <span class="totals-code">{{ entry.code }}</span>
-            <span class="num totals-amount">{{ fmtAmount(entry.amount) }}</span>
-          </div>
-        </div>
-      </template>
-    </BaseStatCard>
-    <BaseStatCard label="Locations">
-      <div class="stat-value">{{ refs.storageLocations.length }}</div>
-      <div class="stat-foot"><span class="muted">{{ refs.storageAccounts.length }} {{ refs.storageAccounts.length === 1 ? 'account' : 'accounts' }}</span></div>
-    </BaseStatCard>
-    <BaseStatCard label="Days recorded">
-      <div class="stat-value">{{ history ? distinctSnapshotDates : '—' }}</div>
-      <div v-if="history" class="stat-foot"><span class="muted">{{ totalKpiCount }} {{ totalKpiCount === 1 ? 'balance' : 'balances' }} recorded in this period</span></div>
-    </BaseStatCard>
-  </div>
-
-  <BaseDataTable v-if="!needsSetup && !error" :title="`Account balances at ${groupBy} end`" :loading="loading" :empty="!storageData.length" empty-message="No recorded balances for this period.">
+  <BaseDataTable v-if="!needsSetup && !error && historyTab === 'table'" :title="`Account balances at ${groupBy} end`" :loading="loading" :empty="!storageData.length" empty-message="No recorded balances for this period.">
     <template #head>
       <tr>
         <th>Period</th>
@@ -507,7 +607,11 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
     </template>
   </BaseDataTable>
 
-  <BaseCard v-if="timeline.length" class="card--flush snap-timeline-card">
+  <BaseCard v-if="!needsSetup && !error && historyTab === 'timeline' && !loading && !timeline.length">
+    <p class="muted" style="margin: 0; text-align: center; padding: 18px 0;">No balance checks recorded for this period. Try choosing All time or click Update balances.</p>
+  </BaseCard>
+
+  <BaseCard v-if="historyTab === 'timeline' && timeline.length" class="card--flush snap-timeline-card">
     <div class="snap-header">
       <div>
         <div class="label">History</div>
@@ -607,12 +711,13 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
   <ReconciliationForm v-if="reconciliationDraft" :initial-date="reconciliationDraft.date"
     :preferred-account="reconciliationDraft.accountId" :complete-missing="!!reconciliationDraft.returnTo"
     @close="closeDraft" @saved="onReconciled" />
-  <BaseModal :show="reportVisible" title="Reconciliation summary" :show-submit="false" cancel-label="Close" @close="reportVisible = false">
+  <BaseModal :show="reportVisible" title="Balance check summary" :show-submit="false" cancel-label="Close" @close="reportVisible = false">
     <ReconciliationReport v-if="displayedReview" :report="displayedReview" @complete="completeReport" />
-    <p v-else-if="reviewLoading" role="status">Loading reconciliation…</p>
+    <p v-else-if="reviewLoading" role="status">Loading balance check…</p>
     <div v-else-if="reviewError" role="alert">{{ reviewError }} <BaseButton size="sm" @click="loadReview">Retry</BaseButton></div>
-    <p v-else>Record a balance to start your reconciliation history.</p>
+    <p v-else>Record a balance to start your check history.</p>
   </BaseModal>
+  <QuickSetupModal :show="showQuickSetup" @close="showQuickSetup = false" @done="refreshAfterMutation" />
   <BaseModal :show="showNewLocationDialog" title="New storage location" submit-label="Add location" :dirty="!!newLocationName.trim()" :submit-disabled="!newLocationName.trim()" :submitting="setupSaving" :submit-error="setupError" @close="showNewLocationDialog = false" @submit="createLocation">
     <div class="form-group">
       <label for="new-location-name">Name</label>
@@ -683,9 +788,75 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
 </template>
 
 <style scoped>
+.balances-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px 24px;
+  background-image: var(--glass-hero-art), radial-gradient(ellipse at top right, var(--glass-accent), transparent 72%);
+}
+.balances-top-main {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.balances-kpis {
+  display: block;
+}
+.balances-hero-val {
+  font-size: clamp(32px, 4vw, 44px);
+}
+.balances-alloc {
+  max-width: 380px;
+  margin-top: 4px;
+}
+.location-acc-count {
+  font-size: 12px;
+}
+.location-acc-row {
+  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: var(--r-inner);
+  background: var(--glass-control);
+  border: 1px solid var(--hairline);
+}
+.location-acc-row--muted {
+  opacity: 0.68;
+}
+.location-acc-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.location-ccy-tag {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.location-income-chip {
+  font-size: 10px;
+  padding: 1px 7px;
+}
+.history-filter-card {
+  display: grid;
+  gap: 14px;
+}
+.history-filter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.history-meta {
+  font-size: 13px;
+  margin-top: 2px;
+}
 .locations-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
   gap: var(--gap-section);
 }
 .location-card {
@@ -712,8 +883,7 @@ watch([dateFrom, dateTo, groupBy], load, {immediate: true})
   font-family: var(--font-display);
   letter-spacing: -0.005em;
 }
-.location-accounts { gap: 6px; }
-.location-acc-row { font-size: 13px; }
+.location-accounts { gap: 8px; }
 .location-acc-detail { display: grid; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .record-balance {
   padding: 5px 8px;

@@ -7,7 +7,7 @@ import { useThemeStore } from './stores/theme'
 import { useNotificationsStore } from './stores/notifications'
 import { useLoadingStore } from './stores/loading'
 import { getErrorMessage } from './api/errors'
-import { PhCaretDown, PhChartLine, PhSignOut } from '@phosphor-icons/vue'
+import { PhCaretDown, PhSignOut } from '@phosphor-icons/vue'
 import { PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS, restorePageScroll } from './router'
 import TheBottomNav from './components/TheBottomNav.vue'
 import TheAppFooter from './components/TheAppFooter.vue'
@@ -146,6 +146,7 @@ async function logout() {
           :to="item.path"
           :title="item.label"
           :aria-label="item.label"
+          :data-onboarding="item.onboarding"
         >
           <component :is="item.icon" weight="duotone" aria-hidden="true" />
           <span class="nav-label" :class="{ 'nav-label--long': item.shortLabel !== item.label }">{{ item.label }}</span>
@@ -207,13 +208,7 @@ async function logout() {
       <RouterView v-slot="{ Component, route: page }">
         <Transition name="page" mode="out-in" @after-enter="restorePageScroll(page.path, loading.isLoading, true)">
           <div v-if="Component" :key="page.path">
-            <PageHead v-if="page.meta.title" :title="page.meta.title" :description="page.meta.description">
-              <template v-if="page.name === 'Dashboard'" #actions>
-                <RouterLink to="/analytics" class="btn" data-onboarding="open-analytics">
-                  <PhChartLine :size="16" weight="bold" aria-hidden="true" />Analytics
-                </RouterLink>
-              </template>
-            </PageHead>
+            <PageHead v-if="page.meta.title" :title="page.meta.title" :description="page.meta.description" />
             <component :is="Component" />
           </div>
         </Transition>

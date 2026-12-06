@@ -8,6 +8,8 @@
     box-shadow: var(--glass-shadow);
     border-radius: var(--r-card);
     padding: var(--pad-card);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
     transition: background-color var(--t-med) var(--ease),
                 border-color var(--t-med) var(--ease),
                 box-shadow var(--t-med) var(--ease);

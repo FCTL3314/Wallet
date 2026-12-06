@@ -7,8 +7,12 @@ import { useReferencesStore } from '../stores/references'
 import { localDateStr } from '../utils/format'
 import BaseButton from './BaseButton.vue'
 
+export interface IncomePairSelection extends IncomePair {
+  lastAmount?: number
+}
+
 const props = defineProps<{ accountId?: number; sourceId?: number }>()
-const emit = defineEmits<{ select: [pair: IncomePair] }>()
+const emit = defineEmits<{ select: [pair: IncomePairSelection] }>()
 const refs = useReferencesStore()
 const { data, error, execute } = useAsync(async () => (await transactionsApi.list({
   type: 'income',
@@ -22,16 +26,24 @@ const { data, error, execute } = useAsync(async () => (await transactionsApi.lis
 
 watch(() => [props.accountId, props.sourceId], execute, { immediate: true })
 
-const shortcuts = computed(() => recentIncomePairs(data.value ?? []).map(pair => ({
-  pair,
-  source: pair.income_source_id === null ? 'No source' : refs.incomeSourceById(pair.income_source_id)?.name,
-  account: refs.storageAccountLabelById(pair.storage_account_id),
-})))
+const shortcuts = computed(() => {
+  const entries = data.value ?? []
+  return recentIncomePairs(entries).map(pair => {
+    const match = entries.find(
+      item => item.storage_account_id === pair.storage_account_id && item.income_source_id === pair.income_source_id,
+    )
+    return {
+      pair: { ...pair, lastAmount: match?.amount },
+      source: pair.income_source_id === null ? 'No source' : refs.incomeSourceById(pair.income_source_id)?.name ?? 'Source',
+      account: refs.storageAccountLabelById(pair.storage_account_id),
+    }
+  })
+})
 </script>
 
 <template>
   <div v-if="shortcuts.length || error" class="form-group">
-    <p class="label recent-label">Recent income</p>
+    <p class="label recent-label">Recent shortcuts</p>
     <div v-if="error" class="row">
       <span class="muted">Could not load recent income.</span>
       <BaseButton size="sm" @click="execute">Retry</BaseButton>

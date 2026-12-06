@@ -1,6 +1,6 @@
 <script lang="ts">
 const COMPACT_QUERY = '(max-width: 640px)'
-const MAX_SUMMARY_CHIPS = 2
+const MAX_SUMMARY_CHIPS = 3
 const ALL_TIME_LABEL = 'All time'
 
 const dayMonthFmt = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' })

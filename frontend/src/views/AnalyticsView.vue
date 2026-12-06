@@ -44,14 +44,16 @@ import {GridComponent, LegendComponent, MarkLineComponent, TooltipComponent} fro
 import BaseCard from '../components/BaseCard.vue'
 import BaseBottomSheet from '../components/BaseBottomSheet.vue'
 import BaseDataTable from '../components/BaseDataTable.vue'
+import BaseHint from '../components/BaseHint.vue'
 import BaseStatCard from '../components/BaseStatCard.vue'
+import FormulaStrip from '../components/FormulaStrip.vue'
 import PeriodFilterBar from '../components/PeriodFilterBar.vue'
 import RateBadge from '../components/RateBadge.vue'
 import GrowthBadge from '../components/GrowthBadge.vue'
 import PeriodBreakdown from '../components/PeriodBreakdown.vue'
 import {
   PhCaretRight,
-  PhInfo,
+  PhSparkle,
   PhWarning,
 } from '@phosphor-icons/vue'
 
@@ -77,13 +79,25 @@ const HINT_FORECAST =
 const HINT_OPEN_PERIOD =
     'This period has not finished yet, so it counts only what is recorded so far. The projected row below covers the whole period.'
 const FORECAST_STORAGE_KEY = 'wallet.forecast-horizon'
+const FORMULA_DISMISS_KEY = 'wallet.analytics-formula-dismissed'
+const showFormula = ref(localStorage.getItem(FORMULA_DISMISS_KEY) !== '1')
+
+function dismissFormula() {
+  showFormula.value = false
+  localStorage.setItem(FORMULA_DISMISS_KEY, '1')
+}
 
 const NARROW_X_LABEL_LIMIT = 5
 const TREND_HEIGHT = '260px'
 const TREND_HEIGHT_NARROW = '220px'
 
 const refs = useReferencesStore()
-const {currencies, loaded: refsLoaded} = storeToRefs(refs)
+const {currencies, storageAccounts, loaded: refsLoaded} = storeToRefs(refs)
+const accountCurrencies = computed(() => {
+  const usedIds = new Set(storageAccounts.value.map(account => account.currency_id))
+  const matching = currencies.value.filter(currency => usedIds.has(currency.id))
+  return matching.length ? matching : currencies.value
+})
 const themeStore = useThemeStore()
 const isDark = computed(() => themeStore.mode === 'dark')
 
@@ -446,7 +460,6 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
     </BaseCard>
     <BaseCard v-else class="filter-card">
       <PeriodFilterBar
-          always-compact
           v-model:dateFrom="dateFrom"
           v-model:dateTo="dateTo"
           v-model:groupBy="groupBy"
@@ -454,28 +467,19 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
           :allRange="allRange"
           :extra-filters="activeFilterLabels"
       >
-        <template v-if="hasMultipleCurrencies || forecastAvailable" #middle>
+        <template v-if="hasMultipleCurrencies || accountCurrencies.length > 1" #middle>
           <div class="report-currencies">
-            <label v-if="hasMultipleCurrencies" class="currency-filter">
+            <label v-if="accountCurrencies.length > 1" class="currency-filter">
               <span class="label">Accounts in</span>
               <select v-model="selectedCurrencyId" class="form-input-sm">
                 <option value="all">All currencies</option>
-                <option v-for="cur in currencies" :key="cur.id" :value="cur.id">{{ cur.code }}</option>
+                <option v-for="cur in accountCurrencies" :key="cur.id" :value="cur.id">{{ cur.code }}</option>
               </select>
             </label>
             <label v-if="hasMultipleCurrencies && isAllMode" class="currency-filter">
               <span class="label">Show totals in</span>
               <select v-model="convertToCurrency" class="form-input-sm">
                 <option v-for="cur in currencies" :key="cur.code" :value="cur.code">{{ cur.code }}</option>
-              </select>
-            </label>
-            <label v-if="forecastAvailable" class="currency-filter">
-              <span class="label">Forecast</span>
-              <select v-model.number="forecastHorizon" class="form-input-sm">
-                <option :value="0">Off</option>
-                <option v-for="horizon in horizonsFor(groupBy)" :key="horizon" :value="horizon">
-                  {{ horizonLabel(horizon, groupBy) }}
-                </option>
               </select>
             </label>
           </div>
@@ -485,6 +489,8 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
         Report figures include each full calendar {{ groupBy }} that overlaps this range.
       </p>
     </BaseCard>
+
+    <FormulaStrip v-if="showFormula && hasPeriodData" dismissible @dismiss="dismissFormula" />
 
     <BaseCard v-if="missingPeriodRates.length || missingCurrencies.length" class="warning-card">
       <div class="row warning-row">
@@ -576,7 +582,7 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
           </div>
         </BaseStatCard>
         <hr class="divider"/>
-        <BaseStatCard flat :variant="avgProfit ? (avgProfit < 0 ? 'expense' : 'income') : undefined" :label="`Average ${averageInterval} profit`" :hint="HINT_AVG_PROFIT">
+        <BaseStatCard flat :variant="avgProfit ? (avgProfit < 0 ? 'expense' : 'income') : undefined" :label="`Average ${averageInterval} net change`" :hint="HINT_AVG_PROFIT">
           <div class="stat-value">
             <template v-if="avgProfit !== null">
               <span class="stat-currency">{{ heroCcy }}</span>{{ fmtAmount(avgProfit) }}
@@ -588,7 +594,7 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
               <span v-if="profitGrowth.pct !== null">{{ profitGrowth.pct.toFixed(1) }}%</span>
               <span v-else>{{ fmtSignedMoney(profitGrowth.delta, heroCcy) }}</span>
             </GrowthBadge>
-            <span>Profit · {{ fmtPeriod(profitGrowth.from_period, groupBy) }} → {{ fmtPeriod(profitGrowth.to_period, groupBy) }}</span>
+            <span>Net change · {{ fmtPeriod(profitGrowth.from_period, groupBy) }} → {{ fmtPeriod(profitGrowth.to_period, groupBy) }}</span>
           </div>
         </BaseStatCard>
         <p v-if="stats?.accountable_period_count === 0" class="muted filter-note">
@@ -617,6 +623,16 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
             >{{ t.label }}
             </button>
           </div>
+          <label v-if="forecastAvailable" class="forecast-picker">
+            <PhSparkle :size="14" weight="duotone" class="forecast-icon" aria-hidden="true" />
+            <span class="label">Forecast</span>
+            <select v-model.number="forecastHorizon" class="form-input-sm" aria-label="Forecast horizon">
+              <option :value="0">Off</option>
+              <option v-for="horizon in horizonsFor(groupBy)" :key="horizon" :value="horizon">
+                {{ horizonLabel(horizon, groupBy) }}
+              </option>
+            </select>
+          </label>
         </div>
       </div>
       <v-chart v-if="hasTrendValues" role="img" aria-labelledby="trend-title" :update-options="{ replaceMerge: ['series'] }" :option="lineOption" :style="{ height: trendChartHeight }" autoresize @globalout="hoveredPeriod = null"/>
@@ -655,13 +671,14 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
       :empty="!hasPeriodData"
       empty-message="No data for the selected period. Try a wider date range."
     >
-      <template v-if="isNarrow && hasPeriodData" #actions>
-        <label class="summary-select">
+      <template #actions>
+        <span v-if="!isNarrow && hasPeriodData" class="muted table-guide-hint">Select any row to see accounts, income and formula</span>
+        <label v-if="isNarrow && hasPeriodData" class="summary-select">
           <span class="label">Show</span>
           <select v-model="summaryMetric" class="form-input-sm" aria-label="Summary metric">
             <option v-for="metric in TREND_OPTIONS" :key="metric.key" :value="metric.key">{{ metric.label }}</option>
             <option value="avgIncome">Running avg income</option>
-            <option value="avgProfit">Running avg profit</option>
+            <option value="avgProfit">Running avg net change</option>
           </select>
         </label>
       </template>
@@ -671,17 +688,19 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
           <th v-if="!isNarrow || summaryMetric === 'balance'" class="col-num">Balance</th>
           <th v-if="!isNarrow || summaryMetric === 'income'" class="col-num">Income</th>
           <th v-if="!isNarrow || summaryMetric === 'profit'" class="col-num">
-            <span class="th-hint" :title="HINT_COL_PROFIT">
-              Profit<PhInfo :size="12" weight="bold" aria-hidden="true"/>
+            <span class="th-hint">
+              Net change
+              <BaseHint :text="HINT_COL_PROFIT" label="About net change" :size="12" />
             </span>
           </th>
           <th v-if="!isNarrow || summaryMetric === 'expense'" class="col-num">
-            <span class="th-hint" :title="HINT_COL_EXPENSE">
-              Estimated spending<PhInfo :size="12" weight="bold" aria-hidden="true"/>
+            <span class="th-hint">
+              Estimated spending
+              <BaseHint :text="HINT_COL_EXPENSE" label="About estimated spending" :size="12" />
             </span>
           </th>
           <th v-if="!isNarrow || summaryMetric === 'avgIncome'" class="col-num">Running avg income</th>
-          <th v-if="!isNarrow || summaryMetric === 'avgProfit'" class="col-num">Running avg profit</th>
+          <th v-if="!isNarrow || summaryMetric === 'avgProfit'" class="col-num">Running avg net change</th>
         </tr>
       </template>
       <template #body>
@@ -707,29 +726,37 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
               />
               {{ fmtPeriod(row.period, groupBy) }}
             </button>
-            <span
+            <BaseHint
               v-if="row.is_bootstrap"
-              class="badge-initial"
-              title="Starting balance snapshot — reflects initial capital, not earned income."
-            >Initial</span>
-            <span
+              text="Starting balance snapshot — reflects initial capital, not earned income."
+              label="About Initial period"
+            >
+              <span class="badge-initial">Initial</span>
+            </BaseHint>
+            <BaseHint
               v-else-if="Object.keys(row.opening_capital ?? {}).length"
-              class="badge-initial"
-              :title="HINT_OPENING"
-            >Opening</span>
-            <span
+              :text="HINT_OPENING"
+              label="About Opening balance"
+            >
+              <span class="badge-initial">Opening</span>
+            </BaseHint>
+            <BaseHint
               v-if="!row.is_measured && !row.is_bootstrap"
-              class="badge-unmeasured"
-              :title="HINT_UNMEASURED"
-            >Unmeasured</span>
+              :text="HINT_UNMEASURED"
+              label="About Unmeasured period"
+            >
+              <span class="badge-unmeasured">Unmeasured</span>
+            </BaseHint>
             <span v-if="row.conversion_missing?.length" class="chip chip--warn">
               Missing rate · {{ row.conversion_missing.join(', ') }}
             </span>
-            <span
+            <BaseHint
               v-if="projected.has(row.period)"
-              class="badge-open"
-              :title="HINT_OPEN_PERIOD"
-            >So far</span>
+              :text="HINT_OPEN_PERIOD"
+              label="About open period"
+            >
+              <span class="badge-open">So far</span>
+            </BaseHint>
           </td>
           <td v-if="!isNarrow || summaryMetric === 'balance'" class="col-num">
             <span v-if="row.closingBalance !== null" class="num">{{ fmtMoney(row.closingBalance, displayCurrencyCode) }}</span>
@@ -754,7 +781,9 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
         >
           <td>
             {{ fmtPeriod(row.period, groupBy) }}
-            <span class="badge-forecast" :title="HINT_FORECAST">Forecast</span>
+            <BaseHint :text="HINT_FORECAST" label="About forecast row">
+              <span class="badge-forecast">Forecast</span>
+            </BaseHint>
           </td>
           <td v-if="!isNarrow || summaryMetric === 'balance'" class="col-num">{{ fmtMoney(row.balance.value, displayCurrencyCode) }}</td>
           <td v-if="!isNarrow || summaryMetric === 'income'" class="col-num">{{ fmtMoney(row.income.value, displayCurrencyCode) }}</td>
@@ -814,8 +843,26 @@ watch([dateFrom, dateTo, groupBy, selectedCurrencyId, convertToCurrency], () => 
 .getting-started { display: grid; justify-items: start; gap: 12px; }
 .gs-title { font-family: var(--font-display); font-size: 24px; letter-spacing: -0.02em; }
 .gs-lead { max-width: 62ch; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
-.report-currencies, .summary-select { display: inline-flex; align-items: center; gap: 12px; }
-.currency-filter { display: grid; gap: 4px; }
+.report-currencies, .summary-select { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.currency-filter { display: inline-flex; align-items: center; gap: 6px; }
+.forecast-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: var(--r-pill);
+  background: var(--glass-control);
+  border: 1px solid var(--glass-edge);
+}
+.forecast-picker select {
+  border: 0;
+  background: transparent;
+  padding: 3px 6px;
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+.forecast-icon { color: var(--accent-ink); flex-shrink: 0; }
+.table-guide-hint { font-size: 12.5px; }
 .growth-context { font-weight: 400; }
 
 @media (max-width: 640px) {

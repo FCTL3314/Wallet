@@ -30,25 +30,25 @@ function replayGuide() {
   onboarding.start()
 }
 
-type SettingsTab = 'general' | 'data' | 'account' | 'help'
+type SettingsTab = 'general' | 'data' | 'account'
 
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'general', label: 'General' },
-  { id: 'data', label: 'Data' },
+  { id: 'data', label: 'Data & Help' },
   { id: 'account', label: 'Account' },
-  { id: 'help', label: 'Help' },
 ]
 const DEFAULT_TAB: SettingsTab = 'general'
 
 const route = useRoute()
 const router = useRouter()
 
-function isSettingsTab(value: unknown): value is SettingsTab {
-  return TABS.some((tab) => tab.id === value)
+function normalizeTab(value: unknown): SettingsTab {
+  if (value === 'help') return 'data'
+  return TABS.some((tab) => tab.id === value) ? (value as SettingsTab) : DEFAULT_TAB
 }
 
 const activeTab = computed<SettingsTab>({
-  get: () => (isSettingsTab(route.query.tab) ? route.query.tab : DEFAULT_TAB),
+  get: () => normalizeTab(route.query.tab),
   set: (value) => {
     router.replace({ query: { ...route.query, tab: value } })
   },
@@ -313,6 +313,16 @@ const submitPassword = handlePasswordSubmit(async (values) => {
         </div>
         <AccentPicker />
       </div>
+      <div class="appearance-preview" aria-hidden="true">
+        <div class="preview-left">
+          <span class="label">Live preview</span>
+          <span class="preview-amount num">{{ baseCurrencyCode || 'USD' }} 10,782.98</span>
+        </div>
+        <div class="row">
+          <span class="chip chip--accent">Active pill</span>
+          <span class="chip chip--income">+5.2%</span>
+        </div>
+      </div>
     </div>
   </BaseCard>
 
@@ -321,7 +331,9 @@ const submitPassword = handlePasswordSubmit(async (values) => {
   <template v-if="activeTab === 'data'">
   <BaseCard title="Data Export">
     <div class="export-section">
-      <p class="export-desc">Export all your transactions and balance snapshots to an Excel file.</p>
+      <p class="export-desc">
+        Download a 6-sheet Excel workbook containing your transactions, balance snapshots, storage accounts, income sources, monthly budget categories and currencies.
+      </p>
       <div class="export-actions">
         <div class="export-buttons">
           <BaseButton variant="primary" :loading="exportRunning" :disabled="exportRunning" @click="requestExport">
@@ -354,12 +366,9 @@ const submitPassword = handlePasswordSubmit(async (values) => {
     </div>
   </BaseCard>
 
-  </template>
-
-  <template v-if="activeTab === 'help'">
   <BaseCard title="Onboarding Guide">
     <div class="guide-section">
-      <p class="guide-desc">Replay the interactive guide to learn about all app features.</p>
+      <p class="guide-desc">Replay the interactive walkthrough to review accounts, income, balance checks, monthly budget and Analytics.</p>
       <BaseButton variant="secondary" @click="replayGuide">
         <PhBookOpen :size="16" weight="duotone" /> Replay Guide
       </BaseButton>
@@ -518,6 +527,32 @@ const submitPassword = handlePasswordSubmit(async (values) => {
 .appearance-hint {
   font-size: 12px;
   color: var(--ink-3);
+}
+
+.appearance-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: var(--r-inner);
+  border: 1px solid var(--glass-edge);
+  background: var(--glass-sheen), var(--glass-panel);
+  background-image: radial-gradient(ellipse at top right, var(--glass-accent), transparent 72%);
+}
+
+.preview-left {
+  display: grid;
+  gap: 2px;
+}
+
+.preview-amount {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
 }
 
 .guide-section {

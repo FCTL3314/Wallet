@@ -16,7 +16,10 @@ import { useReferencesStore } from '../stores/references'
 import { useNotificationsStore } from '../stores/notifications'
 import { fmtAmount, fmtDate, fmtMoney, localDateStr } from '../utils/format'
 import type { AmountDraft } from '../types'
-import type { IncomePair } from '../features/income/model/recentIncomePairs'
+import { currenciesApi, incomeSourcesApi, type RateInfo } from '../api/references'
+import { getErrorMessage } from '../api/errors'
+import { usePreferredCurrency } from '../composables/useConversionTarget'
+import { convertCurrencyTotals } from '../features/dashboard/model/overview'
 import { useSuccessAnimation } from '../composables/useSuccessAnimation'
 import { useTable, createColumnHelper } from '../composables/useTable'
 import { useCreateShortcut } from '../composables/useCreateShortcut'
@@ -29,8 +32,9 @@ import BaseStatCard from '../components/BaseStatCard.vue'
 import BaseButton from '../components/BaseButton.vue'
 import EditDeleteActions from '../components/EditDeleteActions.vue'
 import PeriodFilterBar from '../components/PeriodFilterBar.vue'
-import RecentIncomeShortcuts from '../components/RecentIncomeShortcuts.vue'
-import { PhWallet } from '@phosphor-icons/vue'
+import QuickSetupModal from '../components/QuickSetupModal.vue'
+import RecentIncomeShortcuts, { type IncomePairSelection } from '../components/RecentIncomeShortcuts.vue'
+import { PhPlus, PhSparkle, PhWallet } from '@phosphor-icons/vue'
 
 const ALL_FILTER = 'all' as const
 type OptionFilter = number | typeof ALL_FILTER
@@ -64,6 +68,14 @@ const sortOrder = ref<SortOrder>('desc')
 
 const hasAccounts = computed(() => storageAccounts.value.length > 0)
 const needsSetup = computed(() => refsLoaded.value && !hasAccounts.value)
+const showQuickSetup = ref(false)
+const baseCurrency = usePreferredCurrency()
+const latestRates = ref<Record<number, RateInfo>>({})
+const suggestedAmount = ref<number | null>(null)
+const addingInlineSource = ref(false)
+const inlineSourceName = ref('')
+const inlineSourceSaving = ref(false)
+const inlineSourceError = ref('')
 
 const accountOptions = computed(() =>
   storageAccounts.value.map((acc) => ({
@@ -170,6 +182,10 @@ const {
 
 function openCreate() {
   if (!hasAccounts.value) return
+  suggestedAmount.value = null
+  addingInlineSource.value = false
+  inlineSourceName.value = ''
+  inlineSourceError.value = ''
   crudOpenCreate()
 }
 
@@ -180,11 +196,36 @@ function onAccountChange() {
   form.value.currency_id = account?.currency_id ?? 0
 }
 
-function useIncomePair(pair: IncomePair) {
+function useIncomePair(pair: IncomePairSelection) {
   form.value.storage_account_id = pair.storage_account_id
   form.value.income_source_id = pair.income_source_id
+  suggestedAmount.value = typeof pair.lastAmount === 'number' && pair.lastAmount > 0 ? pair.lastAmount : null
   onAccountChange()
   amountInput.value?.focus()
+}
+
+function applySuggestedAmount() {
+  if (suggestedAmount.value === null) return
+  form.value.amount = suggestedAmount.value
+  suggestedAmount.value = null
+}
+
+async function createInlineSource() {
+  const name = inlineSourceName.value.trim()
+  if (!name || inlineSourceSaving.value) return
+  inlineSourceSaving.value = true
+  inlineSourceError.value = ''
+  try {
+    const { data } = await incomeSourcesApi.create({ name })
+    refs.incomeSources.push(data)
+    form.value.income_source_id = data.id
+    inlineSourceName.value = ''
+    addingInlineSource.value = false
+  } catch (error) {
+    inlineSourceError.value = getErrorMessage(error)
+  } finally {
+    inlineSourceSaving.value = false
+  }
 }
 
 const formErrors = computed(() => ({
@@ -213,7 +254,9 @@ const SORT_FIELD_MAP: Record<string, TransactionSortField> = {
   income_source: 'income_source',
 }
 
-const txColumns = [
+const hasDescriptions = computed(() => items.value.some(entry => Boolean(entry.description?.trim())))
+
+const txColumns = computed(() => [
   colHelper.accessor('date', {
     id: 'date',
     header: 'Date',
@@ -225,32 +268,34 @@ const txColumns = [
     enableSorting: true,
     meta: { class: 'col-num' },
   }),
-  colHelper.accessor('storage_account_id', {
-    id: 'storage_account',
-    header: 'Account',
-    enableSorting: true,
-  }),
-  colHelper.accessor('income_source_id', {
+  colHelper.accessor(tx => sourceName(tx.income_source_id), {
     id: 'income_source',
     header: 'Source',
     enableSorting: true,
   }),
-  colHelper.accessor('description', {
-    id: 'description',
-    header: 'Description',
-    enableSorting: false,
+  colHelper.accessor(tx => refs.storageAccountLabelById(tx.storage_account_id), {
+    id: 'storage_account',
+    header: 'Account',
+    enableSorting: true,
   }),
+  ...(hasDescriptions.value
+    ? [colHelper.accessor('description', {
+      id: 'description',
+      header: 'Note',
+      enableSorting: false,
+    })]
+    : []),
   colHelper.display({
     id: 'actions',
     header: '',
     enableSorting: false,
   }),
-]
+])
 
 const { table, sortingState } = useTable(
-  txColumns as import('../composables/useTable').ColumnDef<Transaction>[],
+  () => txColumns.value as import('../composables/useTable').ColumnDef<Transaction>[],
   items,
-  { manualSorting: true },
+  { manualSorting: true, globalFilter: true },
 )
 
 let loadGen = 0
@@ -372,6 +417,30 @@ const totalEntries = computed(() =>
   })),
 )
 
+watch([totalEntries, baseCurrency], async ([entries, target]) => {
+  if (!target || !entries.some(entry => entry.code !== target)) {
+    latestRates.value = {}
+    return
+  }
+  try {
+    latestRates.value = (await currenciesApi.ratesAll(target)).data
+  } catch {
+    latestRates.value = {}
+  }
+})
+
+const convertedIncomeTotal = computed(() => {
+  const map: Record<string, number> = {}
+  for (const entry of totalEntries.value) map[entry.code] = entry.amount
+  return convertCurrencyTotals(map, refs.currencies, latestRates.value, baseCurrency.value)
+})
+
+const showConvertedIncome = computed(() =>
+  convertedIncomeTotal.value.total !== null &&
+  !!baseCurrency.value &&
+  totalEntries.value.some(entry => entry.code !== baseCurrency.value),
+)
+
 const totalCount = computed(() => summary.value?.count ?? 0)
 </script>
 
@@ -415,9 +484,15 @@ const totalCount = computed(() => summary.value?.count ?? 0)
         <div class="empty-illust"><PhWallet :size="34" weight="duotone" /></div>
         <p class="empty-title">Where does your income go?</p>
         <p class="empty-sub">
-          Set up the account that receives your income. Each account has a location and a currency.
+          Set up the account that receives your income. Each account pairs a bank or wallet with a currency.
         </p>
-        <RouterLink to="/references?tab=accounts" class="btn btn--primary">Set up an account</RouterLink>
+        <div class="empty-actions">
+          <button type="button" class="btn btn--primary" @click="showQuickSetup = true">
+            <PhSparkle :size="16" weight="duotone" aria-hidden="true" />
+            Quick setup (1 step)
+          </button>
+          <RouterLink to="/references?tab=accounts" class="btn">Manual setup</RouterLink>
+        </div>
       </div>
     </BaseCard>
 
@@ -435,6 +510,9 @@ const totalCount = computed(() => summary.value?.count ?? 0)
             <span class="stat-currency">{{ totalEntries[0]?.code }}</span
             >{{ fmtAmount(totalEntries[0]?.amount ?? 0) }}
           </div>
+          <div v-if="showConvertedIncome && convertedIncomeTotal.total !== null" class="stat-foot">
+            <span class="muted num">≈ {{ fmtMoney(convertedIncomeTotal.total, baseCurrency) }} at latest rate</span>
+          </div>
         </template>
         <template v-else>
           <div class="totals-list">
@@ -442,6 +520,9 @@ const totalCount = computed(() => summary.value?.count ?? 0)
               <span class="totals-code">{{ entry.code }}</span>
               <span class="num totals-amount">{{ fmtAmount(entry.amount) }}</span>
             </div>
+          </div>
+          <div v-if="showConvertedIncome && convertedIncomeTotal.total !== null" class="stat-foot">
+            <span class="muted num">≈ {{ fmtMoney(convertedIncomeTotal.total, baseCurrency) }} total</span>
           </div>
         </template>
       </BaseStatCard>
@@ -464,6 +545,7 @@ const totalCount = computed(() => summary.value?.count ?? 0)
       :loading="loading && !items.length"
       :empty="!loading && !items.length"
       :empty-message="tableEmptyMessage"
+      searchable
       mobile-cards
     >
       <template v-if="hasActiveFilters" #actions>
@@ -516,9 +598,12 @@ const totalCount = computed(() => summary.value?.count ?? 0)
         >
           <td class="col-date">{{ fmtDate(row.original.date) }}</td>
           <td class="col-num amount-positive">{{ txAmount(row.original) }}</td>
-          <td>{{ refs.storageAccountLabelById(row.original.storage_account_id) }}</td>
-          <td>{{ sourceName(row.original.income_source_id) }}</td>
-          <td class="col-desc">{{ row.original.description || '' }}</td>
+          <td>
+            <span v-if="row.original.income_source_id" class="source-pill">{{ sourceName(row.original.income_source_id) }}</span>
+            <span v-else class="muted">—</span>
+          </td>
+          <td><span class="account-pill">{{ refs.storageAccountLabelById(row.original.storage_account_id) }}</span></td>
+          <td v-if="hasDescriptions" class="col-desc">{{ row.original.description || '' }}</td>
           <td class="col-actions">
             <EditDeleteActions
               :item-name="entryName(row.original)"
@@ -567,6 +652,14 @@ const totalCount = computed(() => summary.value?.count ?? 0)
         :aria-describedby="formErrors.amount && touchedFields.has('amount') ? 'income-amount-error' : undefined"
         @blur="touchedFields = new Set([...touchedFields, 'amount'])"
       />
+      <button
+        v-if="!editing && suggestedAmount !== null && form.amount !== suggestedAmount"
+        type="button"
+        class="last-amount-pill"
+        @click="applySuggestedAmount"
+      >
+        Use last amount: <strong class="num">{{ fmtMoney(suggestedAmount, refs.currencyById(form.currency_id)?.code) }}</strong>
+      </button>
       <p v-if="formErrors.amount && touchedFields.has('amount')" id="income-amount-error" class="field-error">
         {{ formErrors.amount }}
       </p>
@@ -583,23 +676,87 @@ const totalCount = computed(() => summary.value?.count ?? 0)
       <label for="income-date">Date</label>
       <input id="income-date" v-model="form.date" type="date" required />
     </div>
-    <div v-if="incomeSources.length" class="form-group">
-      <label for="income-source">Source (optional)</label>
-      <select id="income-source" v-model.number="form.income_source_id">
+    <div class="form-group">
+      <div class="source-label-row">
+        <label for="income-source">Source (optional)</label>
+        <button type="button" class="inline-source-toggle" @click="addingInlineSource = !addingInlineSource; inlineSourceError = ''">
+          <PhPlus :size="12" weight="bold" aria-hidden="true" />
+          {{ addingInlineSource ? 'Cancel' : 'New source' }}
+        </button>
+      </div>
+      <div v-if="addingInlineSource" class="inline-source-form">
+        <input
+          v-model="inlineSourceName"
+          type="text"
+          maxlength="100"
+          class="form-input-sm"
+          placeholder="e.g. Salary, Freelance"
+          aria-label="New income source name"
+          @keydown.enter.prevent="createInlineSource"
+        />
+        <BaseButton size="sm" variant="primary" :disabled="!inlineSourceName.trim()" :loading="inlineSourceSaving" @click="createInlineSource">Add</BaseButton>
+      </div>
+      <p v-if="inlineSourceError" class="field-error" role="alert">{{ inlineSourceError }}</p>
+      <select v-if="incomeSources.length" id="income-source" v-model.number="form.income_source_id">
         <option :value="null">No source</option>
         <option v-for="src in incomeSources" :key="src.id" :value="src.id">{{ src.name }}</option>
       </select>
+      <p v-else-if="!addingInlineSource" class="muted inline-source-empty">No income sources yet. Click New source to tag this payment.</p>
     </div>
     <details class="form-group income-note" :open="Boolean(editing?.description)">
       <summary>Note (optional)</summary>
       <input id="income-description" v-model="form.description" aria-label="Note" type="text" maxlength="500" />
     </details>
   </BaseModal>
+
+  <QuickSetupModal :show="showQuickSetup" @close="showQuickSetup = false" @done="reload" />
 </template>
 
 <style scoped>
 .income-note summary { width: fit-content; color: var(--ink-2); cursor: pointer; }
 .income-note input { margin-top: 6px; }
+.last-amount-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: var(--glass-accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+}
+.source-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.source-label-row label {
+  margin-bottom: 0;
+}
+.inline-source-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+.inline-source-form {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.inline-source-form input {
+  flex: 1;
+  min-width: 0;
+}
+.inline-source-empty {
+  margin: 0;
+  font-size: 12.5px;
+}
 
 .filter-field {
   display: inline-flex;

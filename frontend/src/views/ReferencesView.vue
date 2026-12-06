@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onBeforeUnmount, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '../stores/auth'
 import { useReferencesStore } from '../stores/references'
 import { usePreferredCurrency } from '../composables/useConversionTarget'
 import { useNotificationsStore } from '../stores/notifications'
 import { getErrorMessage } from '../api/errors'
+import { PhCheckCircle, PhSparkle } from '@phosphor-icons/vue'
+import QuickSetupModal from '../components/QuickSetupModal.vue'
 import {
   currenciesApi, storageLocationsApi, storageAccountsApi, incomeSourcesApi,
   type Currency, type StorageLocation, type IncomeSource, type CatalogCurrency,
@@ -33,14 +36,30 @@ const SYSTEM_RATE_CURRENCY = 'USD'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const refs = useReferencesStore()
 const notifications = useNotificationsStore()
 const fetchAll = () => refs.fetchAll()
 
+const showQuickSetup = ref(false)
+const baseCurrencySaving = ref(false)
 const baseCurrencyCode = usePreferredCurrency()
-const baseCurrency = computed(
-  () => refs.currencyByCode(baseCurrencyCode.value) ?? null
-)
+
+async function changeBaseCurrency(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const code = select.value
+  if (!code || baseCurrencySaving.value || code === baseCurrencyCode.value) return
+  baseCurrencySaving.value = true
+  try {
+    await auth.updateBaseCurrency(code)
+    notifications.add({ type: 'success', title: 'Base currency updated', message: `Report totals now default to ${code}.` })
+  } catch (error) {
+    notifications.add({ type: 'error', title: 'Could not update base currency', message: getErrorMessage(error) })
+    select.value = baseCurrencyCode.value
+  } finally {
+    baseCurrencySaving.value = false
+  }
+}
 
 function isReferencesTab(value: unknown): value is ReferencesTab {
   return REF_TABS.some((tab) => tab.id === value)
@@ -487,6 +506,36 @@ async function saveEditSource() {
 
 <template>
   <div class="sections">
+  <BaseCard v-if="refs.loaded && !refs.storageAccounts.length" class="setup-banner">
+    <div class="setup-banner-row">
+      <div class="setup-banner-copy">
+        <div class="setup-steps" aria-label="Account setup steps">
+          <button type="button" class="setup-step" :class="{ 'setup-step--done': !needsCurrency, 'setup-step--active': activeTab === 'currencies' }" @click="activeTab = 'currencies'">
+            <PhCheckCircle v-if="!needsCurrency" :size="14" weight="fill" aria-hidden="true" />
+            <span v-else class="setup-num">1</span>
+            Currency
+          </button>
+          <span class="muted" aria-hidden="true">→</span>
+          <button type="button" class="setup-step" :class="{ 'setup-step--done': !needsLocation, 'setup-step--active': activeTab === 'locations' }" @click="activeTab = 'locations'">
+            <PhCheckCircle v-if="!needsLocation" :size="14" weight="fill" aria-hidden="true" />
+            <span v-else class="setup-num">2</span>
+            Bank / wallet
+          </button>
+          <span class="muted" aria-hidden="true">→</span>
+          <button type="button" class="setup-step" :class="{ 'setup-step--active': activeTab === 'accounts' }" @click="activeTab = 'accounts'">
+            <span class="setup-num">3</span>
+            Account
+          </button>
+        </div>
+        <p class="muted setup-banner-sub">Prefer the fast path? Create your currency, bank or wallet and first account together.</p>
+      </div>
+      <button type="button" class="btn btn--primary btn--sm" @click="showQuickSetup = true">
+        <PhSparkle :size="15" weight="duotone" aria-hidden="true" />
+        Quick setup (1 step)
+      </button>
+    </div>
+  </BaseCard>
+
   <BaseCard class="ref-tabs-card">
     <div class="segmented ref-tabs" role="group" aria-label="Account and currency settings">
       <button
@@ -508,13 +557,23 @@ async function saveEditSource() {
 
     <BaseCard v-if="activeTab === 'currencies'" data-onboarding="currencies-section" title="Currencies">
       <div class="base-currency-row">
-        <span class="base-currency-label">Base currency</span>
-        <span class="base-currency-value">
-          {{ baseCurrencyCode || 'No currencies yet' }}<template v-if="baseCurrency?.name"> — {{ baseCurrency.name }}</template>
-        </span>
-        <RouterLink class="base-currency-link" :to="{ path: '/settings', query: { tab: 'general' } }">
-          Change in Settings
-        </RouterLink>
+        <div class="base-currency-meta">
+          <label class="base-currency-label" for="ref-base-currency">Base currency</label>
+          <span class="muted base-currency-hint">Used to combine totals in Dashboard, Analytics and Budget.</span>
+        </div>
+        <select
+          v-if="refs.currencies.length"
+          id="ref-base-currency"
+          class="form-input-sm base-currency-select"
+          :value="baseCurrencyCode"
+          :disabled="baseCurrencySaving"
+          @change="changeBaseCurrency"
+        >
+          <option v-for="c in refs.currencies" :key="c.code" :value="c.code">
+            {{ c.code }}<template v-if="c.name"> — {{ c.name }}</template>
+          </option>
+        </select>
+        <span v-else class="base-currency-value muted">Add a currency below</span>
       </div>
 
       <form class="settings-item-row" @submit.prevent="addCurrency">
@@ -548,7 +607,7 @@ async function saveEditSource() {
                 <span class="currency-type-badge" :class="`currency-type-badge--${item.currency_type}`">
                   {{ item.currency_type }}
                 </span>
-                <span v-if="item.has_rates" class="rate-available-dot" title="Exchange rates available" />
+                <span v-if="item.has_rates" class="currency-type-badge currency-type-badge--catalog">auto rates</span>
               </button>
             </div>
           </div>
@@ -589,7 +648,7 @@ async function saveEditSource() {
             <div class="currency-item-info">
               <div class="currency-item-main">
                 <span class="currency-item-code">{{ c.code }}</span>
-                <span class="currency-item-symbol">({{ c.symbol }})</span>
+                <span v-if="c.symbol && c.symbol !== c.code" class="currency-item-symbol">({{ c.symbol }})</span>
                 <span v-if="c.name" class="currency-item-name">{{ c.name }}</span>
                 <span class="currency-type-badge" :class="c.is_custom ? 'currency-type-badge--custom' : 'currency-type-badge--catalog'">
                   {{ c.is_custom ? 'Custom' : 'Catalog' }}
@@ -679,12 +738,23 @@ async function saveEditSource() {
       </template>
       <template #default="{ item: a }">
         <div class="account-tracking">
-          <span>{{ refs.storageAccountLabel(a) }}</span>
-          <button type="button" class="btn btn--sm" role="switch" :aria-checked="a.track_balance"
-            :aria-label="`Include ${refs.storageAccountLabel(a)} in balance checks`"
-            :disabled="pendingTracking.has(a.id)" @click="toggleTracking(a)">
-            {{ a.track_balance ? 'Track balances' : 'Income only' }}
-          </button>
+          <div class="account-tracking-info">
+            <span class="account-tracking-name">{{ refs.storageAccountLabel(a) }}</span>
+            <small class="muted">{{ a.track_balance ? 'Included in balance checks' : 'Income only — excluded from balance checks' }}</small>
+          </div>
+          <label class="account-switch-wrap">
+            <span class="account-switch-label">{{ a.track_balance ? 'Track balances' : 'Income only' }}</span>
+            <span class="switch">
+              <input
+                type="checkbox"
+                :checked="a.track_balance"
+                :aria-label="`Include ${refs.storageAccountLabel(a)} in balance checks`"
+                :disabled="pendingTracking.has(a.id)"
+                @change="toggleTracking(a)"
+              />
+              <span />
+            </span>
+          </label>
         </div>
         <BaseConfirmButton :item-name="refs.storageAccountLabel(a)" @confirm="deleteAccount(a.id)" />
       </template>
@@ -819,10 +889,102 @@ async function saveEditSource() {
       </div>
     </div>
   </BaseModal>
+
+  <QuickSetupModal :show="showQuickSetup" @close="showQuickSetup = false" />
 </template>
 
 <style scoped>
-.account-tracking { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.setup-banner {
+  background-image: var(--glass-hero-art), radial-gradient(ellipse at top right, var(--glass-accent), transparent 72%);
+}
+.setup-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+.setup-banner-copy { display: grid; gap: 6px; }
+.setup-banner-sub { margin: 0; font-size: 13px; }
+.setup-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.setup-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--hairline);
+  background: var(--glass-control);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.setup-step--active {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--glass-accent);
+  font-weight: 600;
+}
+.setup-step--done {
+  color: var(--income-ink);
+  background: var(--glass-income);
+  border-color: transparent;
+}
+.setup-num {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--glass-panel);
+  font-size: 10.5px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+.base-currency-meta {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 180px;
+}
+.base-currency-hint {
+  font-size: 12px;
+}
+.base-currency-select {
+  max-width: 260px;
+}
+.account-tracking {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-right: 10px;
+  min-width: 0;
+}
+.account-tracking-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.account-tracking-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+.account-tracking-info small {
+  font-size: 12px;
+}
+.account-switch-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.account-switch-label {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  font-weight: 500;
+}
 .ref-tabs-card { padding: 14px 16px; }
 .ref-tabs { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
 .ref-pane { display: flex; flex-direction: column; gap: var(--gap-section); }

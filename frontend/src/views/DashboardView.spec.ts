@@ -19,7 +19,13 @@ function mountDashboard() {
   refs.incomeSources = [{ id: 1, name: 'Salary' }]
   refs.loaded = true
   return mount(DashboardView, { global: {
-    plugins: [pinia], stubs: { RouterLink: RouterLinkStub, DashboardActions: true },
+    plugins: [pinia], stubs: {
+      RouterLink: RouterLinkStub,
+      DashboardActions: true,
+      DashboardWealthCard: true,
+      GettingStartedCard: true,
+      QuickSetupModal: true,
+    },
   } })
 }
 

@@ -9,7 +9,7 @@ import {
   type Table,
   type RowData,
 } from '@tanstack/vue-table'
-import { ref, type Ref } from 'vue'
+import { ref, toValue, type MaybeRefOrGetter, type Ref } from 'vue'
 
 export { createColumnHelper } from '@tanstack/vue-table'
 export type { ColumnDef, SortingState, Table, RowData }
@@ -36,7 +36,7 @@ export interface UseTableReturn<TData extends RowData> {
 }
 
 export function useTable<TData extends RowData>(
-  columns: ColumnDef<TData>[],
+  columns: MaybeRefOrGetter<ColumnDef<TData>[]>,
   data: Ref<TData[]>,
   options: UseTableOptions = {},
 ): UseTableReturn<TData> {
@@ -48,7 +48,9 @@ export function useTable<TData extends RowData>(
     get data() {
       return data.value
     },
-    columns,
+    get columns() {
+      return toValue(columns)
+    },
     state: {
       get sorting() {
         return sortingState.value

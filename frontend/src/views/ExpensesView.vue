@@ -20,7 +20,7 @@ import BudgetComparison from '../components/BudgetComparison.vue'
 
 interface ExpenseCategoryForm {
   name: string
-  budgeted_amount: number
+  budgeted_amount: number | ''
   currency_code: string | null
   tags: string[]
 }
@@ -36,12 +36,22 @@ const {data: template, loading, error, execute: load} = useAsync(async () =>
 const tagInput = ref('')
 const monthlyPlan = computed(() => template.value && formattedPlan(template.value, template.value.currency))
 const annualPlan = computed(() => template.value && formattedPlan(template.value, template.value.currency, 12))
-const nativeTotals = computed(() => {
+const nativeChips = computed(() => {
   const plan = template.value
-  if (!plan || plan.total === null || !Object.keys(plan.totals).some(code => code !== plan.currency)) return ''
-  return nativePlanAmounts(plan).join(' + ')
+  if (!plan) return []
+  return nativePlanAmounts(plan)
+})
+const showNativeChips = computed(() => {
+  const plan = template.value
+  return !!plan && plan.total !== null && Object.keys(plan.totals).some(code => code !== plan.currency)
 })
 const existingTags = computed(() => template.value?.by_tag.flatMap(group => group.tag ? [group.tag] : []) ?? [])
+const selectedTagFilter = ref<string | null>(null)
+
+function filterByTag(tag: string) {
+  selectedTagFilter.value = selectedTagFilter.value === tag ? null : tag
+  expenseTable.setGlobalFilter(selectedTagFilter.value ?? '')
+}
 
 function addTag(suggestion = tagInput.value) {
   const tag = suggestion.trim()
@@ -119,14 +129,16 @@ const {
   save: saveCategory,
   remove,
 } = useCrudModal<ExpenseTemplateItem, ExpenseCategoryForm>({
-  defaultForm: () => ({ name: '', budgeted_amount: 0, currency_code: preferredCurrency.value || null, tags: [] }),
+  defaultForm: () => ({ name: '', budgeted_amount: '', currency_code: preferredCurrency.value || null, tags: [] }),
   toForm: (cat) => ({ name: cat.name, budgeted_amount: cat.budgeted_amount, currency_code: cat.currency_code, tags: [...cat.tags] }),
   onCreate: async (data) => {
-    const { data: result } = await expenseCategoriesApi.create(data)
+    const payload = { ...data, budgeted_amount: Number(data.budgeted_amount) || 0 }
+    const { data: result } = await expenseCategoriesApi.create(payload)
     return result
   },
   onUpdate: async (id, data) => {
-    const changes = editing.value ? categoryChanges(editing.value, data) : data
+    const normalized = { ...data, budgeted_amount: Number(data.budgeted_amount) || 0 }
+    const changes = editing.value ? categoryChanges(editing.value, normalized) : normalized
     const { data: result } = await expenseCategoriesApi.update(id, changes)
     return result
   },
@@ -170,21 +182,23 @@ watch([reportCurrency, refsLoaded], () => {
   <BaseCard v-if="refsError" role="alert">
     <div class="row-between"><span>{{ refsError }}</span><button class="btn btn--sm" @click="refs.fetchAll">Retry</button></div>
   </BaseCard>
-  <BaseCard v-if="template?.items.length" title="Monthly budget" class="budget-overview">
+  <BaseCard v-if="template?.items.length" title="Baseline monthly plan" class="budget-overview">
     <template #actions>
       <div data-onboarding="add-expense-btn">
-        <BaseButton v-if="currencies.length" variant="primary" size="sm" @click="openCreate">Add category</BaseButton>
+        <BaseButton v-if="currencies.length" variant="primary" size="sm" @click="openCreate">+ Add category</BaseButton>
         <RouterLink v-else class="btn btn--sm" to="/references?tab=currencies">Set up a currency</RouterLink>
       </div>
     </template>
     <div class="budget-figures">
-      <div>
+      <div class="budget-hero">
         <div class="stat-value plan-amount">{{ monthlyPlan }}</div>
-        <div v-if="nativeTotals" class="stat-foot muted">{{ nativeTotals }}</div>
         <div class="stat-foot muted">{{ annualPlan }} per year · {{ template.items.length }} {{ template.items.length === 1 ? 'category' : 'categories' }}</div>
+        <div v-if="showNativeChips" class="budget-native-chips">
+          <span v-for="chip in nativeChips" :key="chip" class="chip num">{{ chip }}</span>
+        </div>
       </div>
       <label v-if="currencies.length > 1" class="report-currency">
-        Show totals in
+        <span class="label">Show totals in</span>
         <select v-model="reportCurrency" class="form-input-sm">
           <option v-for="currency in currencies" :key="currency.id" :value="currency.code">{{ currency.code }}</option>
         </select>
@@ -200,7 +214,9 @@ watch([reportCurrency, refsLoaded], () => {
     :groups="template.by_tag"
     :currency="template.currency"
     :categories="template.items"
+    :plan-total="template.total"
     :assign-tag="assignTag"
+    @filter-tag="filterByTag"
   />
 
   <BaseCard v-if="error" role="alert">
@@ -237,7 +253,7 @@ watch([reportCurrency, refsLoaded], () => {
             </span>
           </div>
           <span v-if="row.original.tags.length" class="tag-chips">
-            <span v-for="tag in row.original.tags" :key="tag" class="tag-chip">{{ tag }}</span>
+            <button v-for="tag in row.original.tags" :key="tag" type="button" class="tag-chip tag-chip--btn" @click="filterByTag(tag)">{{ tag }}</button>
           </span>
         </div>
         <div class="row-card-actions">
@@ -258,7 +274,7 @@ watch([reportCurrency, refsLoaded], () => {
         <td class="col-num">{{ fmtMoney(row.original.budgeted_amount, row.original.currency_code || 'Currency unset') }}</td>
         <td class="col-tags">
           <span class="tag-chips">
-            <span v-for="tag in row.original.tags" :key="tag" class="tag-chip">{{ tag }}</span>
+            <button v-for="tag in row.original.tags" :key="tag" type="button" class="tag-chip tag-chip--btn" @click="filterByTag(tag)">{{ tag }}</button>
           </span>
         </td>
         <td class="col-actions">
@@ -286,7 +302,7 @@ watch([reportCurrency, refsLoaded], () => {
     </div>
     <div class="form-group">
       <label for="expense-amount">Monthly budget</label>
-      <input id="expense-amount" v-model.number="form.budgeted_amount" type="number" step="0.00000001" min="0" required />
+      <input id="expense-amount" v-model.number="form.budgeted_amount" type="number" step="0.00000001" min="0" placeholder="0.00" required />
     </div>
     <div class="form-group">
       <label for="expense-currency">Currency</label>
@@ -319,12 +335,20 @@ watch([reportCurrency, refsLoaded], () => {
 </template>
 
 <style scoped>
-.budget-figures { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-.budget-figures > div { min-width: 0; }
+.budget-overview {
+  background-image: var(--glass-hero-art), radial-gradient(ellipse at top right, var(--glass-accent), transparent 74%);
+}
+.budget-figures { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+.budget-hero { display: grid; gap: 8px; min-width: 0; }
+.budget-native-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .budget-overview .budget-hint { margin: 12px 0 0; }
 .report-currency { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13px; }
 .report-currency select { width: auto; }
-.plan-amount { overflow-wrap: anywhere; }
+.plan-amount { overflow-wrap: anywhere; font-size: clamp(32px, 4vw, 44px); }
+.tag-chip--btn { cursor: pointer; transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+@media (hover: hover) {
+  .tag-chip--btn:hover { border-color: var(--accent); color: var(--accent-ink); }
+}
 .tag-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .budget-hint, .budget-field-hint {
   line-height: 1.5;

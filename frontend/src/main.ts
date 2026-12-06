@@ -1,8 +1,5 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import Aura from '@primeuix/themes/aura'
-import 'primeicons/primeicons.css'
 
 import App from './App.vue'
 import router from './router'
@@ -18,12 +15,6 @@ const authStore = useAuthStore()
 await authStore.fetchUser()
 
 app.use(router)
-app.use(PrimeVue, {
-  theme: {
-    preset: Aura,
-    options: { darkModeSelector: '[data-theme="dark"]' },
-  },
-})
 app.mount('#app')
 initApiClient(() => {
   authStore.user = null
