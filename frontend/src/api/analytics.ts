@@ -1,4 +1,5 @@
 import api from './client'
+import type { BudgetHistory, BudgetHistoryParams } from '../types/budget'
 
 export type GroupBy = 'month' | 'quarter' | 'year'
 
@@ -283,6 +284,7 @@ export const analyticsApi = {
   snapshotTimeline: (params: SnapshotTimelineParams) =>
     api.get<SnapshotTimelineEntry[]>('/analytics/snapshot-timeline', { params }),
   expenseTemplate: (params?: ExpenseTemplateParams) => api.get<ExpenseTemplate>('/analytics/expense-template', { params }),
+  budgetHistory: (params: BudgetHistoryParams) => api.get<BudgetHistory>('/analytics/budget-history', { params }),
   balanceBreakdown: () => api.get<BalanceBreakdown>('/analytics/balance-breakdown'),
   dateRange: () => api.get<DateRange>('/analytics/date-range'),
 }

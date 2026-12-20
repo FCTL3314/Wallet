@@ -1,17 +1,38 @@
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.budget_history import BudgetVersion
 from app.domain.errors import Conflict, NotFound
 from app.domain.expenses import BudgetedCategory, normalized_tags
 from app.infrastructure.db.repositories.owned import OwnedResourceRepository
-from app.models import BalanceSnapshot, ExpenseCategory, Transaction
+from app.models import BalanceSnapshot, BudgetRevision, ExpenseCategory, Transaction
 
 
 class SqlExpenseCategoryRepository(OwnedResourceRepository[ExpenseCategory]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(db, ExpenseCategory, "expense_category")
+
+    async def budget_versions(
+        self, user_id: int, until: datetime | None
+    ) -> list[BudgetVersion]:
+        query = select(BudgetRevision).where(BudgetRevision.user_id == user_id)
+        if until:
+            query = query.where(BudgetRevision.changed_at < until)
+        rows = await self._db.scalars(query.order_by(BudgetRevision.id))
+        return [
+            BudgetVersion(
+                revision_id=row.id,
+                category_id=row.category_id,
+                category_name=row.category_name,
+                amount=row.amount,
+                currency_code=row.currency_code,
+                changed_at=row.changed_at,
+                is_baseline=row.is_baseline,
+            )
+            for row in rows
+        ]
 
     async def assign_tag(self, user_id: int, category_ids: set[int], tag: str) -> None:
         categories = (

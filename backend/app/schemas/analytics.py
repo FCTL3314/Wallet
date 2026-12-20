@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
@@ -236,6 +236,43 @@ class ExpenseTemplateResponse(PlanTotalsResponse):
     as_of: date
     by_tag: list[TagPlanResponse]
     stale_rates: list[str]
+
+
+class BudgetValueResponse(BaseModel):
+    amount: Money
+    currency_code: str | None
+
+    model_config = {"from_attributes": True}
+
+
+class BudgetCategoryChangeResponse(BaseModel):
+    category_id: int
+    category_name: str
+    before: BudgetValueResponse | None
+    after: BudgetValueResponse | None
+    currency: str | None
+    delta: Money | None
+    pct: float | None
+
+
+class BudgetChangeResponse(BudgetCategoryChangeResponse):
+    id: int
+    changed_at: datetime
+    plan_before: Money | None
+    plan_after: Money | None
+
+
+class BudgetHistoryResponse(BaseModel):
+    currency: str | None
+    as_of: date
+    started_at: datetime | None
+    stale_rates: list[str]
+    before: PlanTotalsResponse
+    after: PlanTotalsResponse
+    delta: Money | None
+    pct: float | None
+    by_category: list[BudgetCategoryChangeResponse]
+    changes: list[BudgetChangeResponse]
 
 
 class BalanceBreakdownItem(BaseModel):

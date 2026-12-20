@@ -26,6 +26,11 @@ export function fmtMoney(n: number, currency?: string | null): string {
   return currency ? `${currency} ${amount}` : amount
 }
 
+export function fmtPreciseMoney(n: number, currency?: string | null): string {
+  const amount = preciseFmt.format(n)
+  return currency ? `${currency} ${amount}` : amount
+}
+
 export function fmtSignedMoney(n: number, currency?: string | null): string {
   return `${n >= 0 ? '+' : '−'}${fmtMoney(Math.abs(n), currency)}`
 }

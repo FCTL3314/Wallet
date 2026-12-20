@@ -2,6 +2,7 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import AwareDatetime
 
 from app.api.container import (
     BalanceBreakdown,
@@ -20,6 +21,7 @@ from app.models import User
 from app.schemas.analytics import (
     BalanceBreakdownResponse,
     BalanceByStorageEntryResponse,
+    BudgetHistoryResponse,
     DateRangeResponse,
     ExpenseTemplateResponse,
     IncomeBySourceResponse,
@@ -124,6 +126,19 @@ async def expense_template(
 ):
     return await use_case.execute(
         user.id, user.base_currency_code, convert_to, as_of or date.today()
+    )
+
+
+@router.get("/budget-history", response_model=BudgetHistoryResponse)
+async def budget_history(
+    user: CurrentUser,
+    use_case: ExpenseTemplate,
+    convert_to: ConvertTo = None,
+    since: AwareDatetime | None = None,
+    until: AwareDatetime | None = None,
+):
+    return await use_case.history(
+        user.id, user.base_currency_code, convert_to, date.today(), since, until
     )
 
 

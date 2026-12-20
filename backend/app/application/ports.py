@@ -1,7 +1,8 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Protocol
 
 from app.domain.balances import AccountInfo, BalanceTimeline
+from app.domain.budget_history import BudgetVersion
 from app.domain.expenses import BudgetedCategory
 from app.domain.income import IncomeMatrix, IncomeTransaction
 from app.domain.money import RateResult
@@ -65,6 +66,9 @@ class RateRepository(Protocol):
 
 class ExpenseCategoryRepository(Protocol):
     async def budgeted(self, user_id: int) -> list[BudgetedCategory]: ...
+    async def budget_versions(
+        self, user_id: int, until: datetime | None
+    ) -> list[BudgetVersion]: ...
 
 
 class ActivityRepository(Protocol):

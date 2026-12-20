@@ -1,5 +1,6 @@
 from wallet_sdk.db.models import (
     BalanceSnapshot,
+    BudgetRevision,
     CatalogSyncHistory,
     Currency,
     CurrencyCatalog,
@@ -17,6 +18,7 @@ from wallet_sdk.enums import TransactionType
 
 __all__ = [
     "BalanceSnapshot",
+    "BudgetRevision",
     "CatalogSyncHistory",
     "Currency",
     "CurrencyCatalog",

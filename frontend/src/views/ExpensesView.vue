@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import { PhClockCounterClockwise } from '@phosphor-icons/vue'
 import { analyticsApi, type ExpenseTemplateItem } from '../api/analytics'
 import { expenseCategoriesApi } from '../api/references'
 import { useConversionTarget, usePreferredCurrency } from '../composables/useConversionTarget'
@@ -17,6 +18,7 @@ import BaseButton from '../components/BaseButton.vue'
 import EditDeleteActions from '../components/EditDeleteActions.vue'
 import BudgetTagTotals from '../components/BudgetTagTotals.vue'
 import BudgetComparison from '../components/BudgetComparison.vue'
+import BudgetHistory from '../components/BudgetHistory.vue'
 
 interface ExpenseCategoryForm {
   name: string
@@ -34,6 +36,7 @@ const {data: template, loading, error, execute: load} = useAsync(async () =>
   { keepPreviousData: true },
 )
 const tagInput = ref('')
+const showHistory = ref(false)
 const monthlyPlan = computed(() => template.value && formattedPlan(template.value, template.value.currency))
 const annualPlan = computed(() => template.value && formattedPlan(template.value, template.value.currency, 12))
 const nativeChips = computed(() => {
@@ -182,15 +185,22 @@ watch([reportCurrency, refsLoaded], () => {
   <BaseCard v-if="refsError" role="alert">
     <div class="row-between"><span>{{ refsError }}</span><button class="btn btn--sm" @click="refs.fetchAll">Retry</button></div>
   </BaseCard>
-  <BaseCard v-if="template?.items.length" title="Baseline monthly plan" class="budget-overview">
+  <BaseCard v-if="template" :title="template.items.length ? 'Baseline monthly plan' : 'Plan your monthly expenses'" class="budget-overview">
     <template #actions>
-      <div data-onboarding="add-expense-btn">
-        <BaseButton v-if="currencies.length" variant="primary" size="sm" @click="openCreate">+ Add category</BaseButton>
-        <RouterLink v-else class="btn btn--sm" to="/references?tab=currencies">Set up a currency</RouterLink>
+      <div class="row budget-actions">
+        <BaseButton size="sm" :aria-expanded="showHistory" @click="showHistory = !showHistory">
+          <PhClockCounterClockwise :size="16" weight="bold" aria-hidden="true" />
+          {{ showHistory ? 'Hide history' : 'History' }}
+        </BaseButton>
+        <div data-onboarding="add-expense-btn">
+          <BaseButton v-if="currencies.length" variant="primary" size="sm" @click="openCreate">+ Add category</BaseButton>
+          <RouterLink v-else class="btn btn--sm" to="/references?tab=currencies">Set up a currency</RouterLink>
+        </div>
       </div>
     </template>
+    <p v-if="!template.items.length" class="budget-hint">Add a category such as rent or groceries and the amount you expect to spend each month.</p>
     <div class="budget-figures">
-      <div class="budget-hero">
+      <div v-if="template.items.length" class="budget-hero">
         <div class="stat-value plan-amount">{{ monthlyPlan }}</div>
         <div class="stat-foot muted">{{ annualPlan }} per year · {{ template.items.length }} {{ template.items.length === 1 ? 'category' : 'categories' }}</div>
         <div v-if="showNativeChips" class="budget-native-chips">
@@ -208,6 +218,7 @@ watch([reportCurrency, refsLoaded], () => {
     <p v-if="template.unassigned_amount" class="budget-hint">Assign a currency to the unlabelled categories to include them in converted totals.</p>
     <p v-if="template.stale_rates.length" class="budget-hint">Totals use an older exchange rate for {{ template.stale_rates.join(', ') }}.</p>
   </BaseCard>
+  <BudgetHistory v-if="showHistory && template" :currency="template.currency" :items="expenseItems" />
   <BudgetComparison v-if="template?.items.length && template.currency" :currency="template.currency" :plan-version="expenseItems" />
   <BudgetTagTotals
     v-if="template?.items.length"
@@ -222,13 +233,8 @@ watch([reportCurrency, refsLoaded], () => {
   <BaseCard v-if="error" role="alert">
     <div class="row-between"><span>{{ error }}</span><button class="btn btn--sm" @click="load">Retry</button></div>
   </BaseCard>
-  <BaseCard v-else-if="template && !template.items.length" title="Plan your monthly expenses">
-    <p class="budget-hint">Add a category such as rent or groceries and the amount you expect to spend each month.</p>
-    <BaseButton v-if="currencies.length" data-onboarding="add-expense-btn" variant="primary" @click="openCreate">Add budget category</BaseButton>
-    <RouterLink v-else class="btn btn--sm budget-currency-link" to="/references?tab=currencies">Set up a currency</RouterLink>
-  </BaseCard>
   <BaseDataTable
-    v-else
+    v-else-if="!template || template.items.length"
     title="Budget categories"
     :table="expenseTable"
     :loading="loading"
@@ -338,6 +344,7 @@ watch([reportCurrency, refsLoaded], () => {
 .budget-overview {
   background-image: var(--glass-hero-art), radial-gradient(ellipse at top right, var(--glass-accent), transparent 74%);
 }
+.budget-overview :deep(.card-header), .budget-actions { flex-wrap: wrap; }
 .budget-figures { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
 .budget-hero { display: grid; gap: 8px; min-width: 0; }
 .budget-native-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }

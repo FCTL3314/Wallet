@@ -55,6 +55,15 @@ def plan_totals(
         else:
             amounts[code] = amounts.get(code, Decimal("0")) + category.budgeted_amount
 
+    return budget_totals(amounts, unassigned, rates, currency)
+
+
+def budget_totals(
+    amounts: dict[str, Decimal],
+    unassigned: Decimal,
+    rates: dict[str, RateResult],
+    currency: str | None,
+) -> dict:
     converted = convert_amount_detailed(amounts, rates, currency) if currency else None
     return {
         "totals": amounts,

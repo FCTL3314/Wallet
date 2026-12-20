@@ -1,10 +1,14 @@
+import os
+import subprocess
+import sys
 from collections.abc import AsyncGenerator
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from app.core.config import settings
-from app.core.database import Base, get_db
+from app.core.database import get_db
 from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models import (
@@ -39,10 +43,12 @@ async def setup_test_db():
         await conn.execute(text(f"CREATE DATABASE {TEST_DB_NAME}"))
     await admin_engine.dispose()
 
-    engine = create_async_engine(TEST_DB_URL)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    await engine.dispose()
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "DATABASE_URL": TEST_DB_URL},
+        check=True,
+    )
 
     yield
 
